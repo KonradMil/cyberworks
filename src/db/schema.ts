@@ -242,3 +242,36 @@ export const ruleRuns = pgTable("rule_runs", {
   finishedAt: tstz(),
   error: text(),
 });
+
+/**
+ * Operator sessions (src/server/auth/service.ts). Only the SHA-256 of the cookie token is stored; `tokens` holds the
+ * portal refresh + ID token, AES-256-GCM encrypted. Removing an operator ends their sessions (cascade).
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tokenHash: text().notNull().unique(),
+    subject: text()
+      .notNull()
+      .references(() => operators.subject, { onDelete: "cascade" }),
+    /** Portal session id (OIDC `sid`) – back-channel logout ends every session with it. */
+    sid: text().notNull(),
+    organizationId: text().notNull(),
+    tokens: jsonb().$type<{ v: 1; iv: string; tag: string; data: string }>().notNull(),
+    revalidateAt: tstz().notNull(),
+    validatedAt: tstz().notNull(),
+    refreshClaimedUntil: tstz(),
+    expiresAt: tstz().notNull(),
+    createdAt: tstz().notNull().defaultNow(),
+    userAgent: text(),
+    ip: text(),
+  },
+  (t) => [index("sessions_subject_sid_idx").on(t.subject, t.sid), index("sessions_expires_at_idx").on(t.expiresAt)],
+);
+
+/** Back-channel logout token ids already accepted (replay protection, kept ~10 minutes). */
+export const usedLogoutTokens = pgTable("used_logout_tokens", {
+  jti: text().primaryKey(),
+  expiresAt: tstz().notNull(),
+});

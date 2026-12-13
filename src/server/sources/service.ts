@@ -109,3 +109,20 @@ export async function recordHeartbeat(
     }
   });
 }
+
+/** Name of WatchWorks' own source (panel sign-ins, later settings changes). */
+export const INTERNAL_SOURCE_NAME = "watchworks";
+
+/**
+ * WatchWorks' own source (`watchworks`, kind `app`, environment `production`), created on first use without any
+ * key – nothing outside this process can send events as it. Idempotent and safe under concurrency.
+ */
+export async function ensureInternalSource(): Promise<Source> {
+  await db
+    .insert(sources)
+    .values({ name: INTERNAL_SOURCE_NAME, kind: "app", environment: "production" })
+    .onConflictDoNothing({ target: sources.name });
+  const [source] = await db.select().from(sources).where(eq(sources.name, INTERNAL_SOURCE_NAME)).limit(1);
+  if (!source) throw new Error("internal source missing after insert");
+  return source;
+}

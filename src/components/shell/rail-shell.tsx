@@ -13,15 +13,14 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { Avatar } from "./avatar";
 import { Brand } from "./brand";
 import { activeNavKey, SHELL_NAV } from "./nav";
-import { OperatorRow, type ShellOperator } from "./operator-row";
+import { UserMenu, type ShellOperator } from "./user-menu";
 
 const ROW =
   "text-fg-2 hover:bg-surface-2 hover:text-fg flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-md px-2.5 py-[9px] text-left font-semibold no-underline transition-colors duration-150 aria-[current=page]:text-signal aria-[current=page]:bg-[color-mix(in_srgb,var(--signal),transparent_89%)] aria-[current=page]:shadow-[inset_2px_0_0_var(--signal)]";
 
-export function RailShell({ operator, children }: { operator: ShellOperator; children: React.ReactNode }) {
+export function RailShell({ operator, portalAccount, children }: { operator: ShellOperator; portalAccount: string; children: React.ReactNode }) {
   const pathname = usePathname() ?? "/";
   const [drawerOpen, setDrawerOpen] = useState(false);
   useEffect(() => setDrawerOpen(false), [pathname]);
@@ -39,7 +38,7 @@ export function RailShell({ operator, children }: { operator: ShellOperator; chi
           aria-label={t.shellUi.rail.label}
           className="rail:flex bg-glass border-line sticky top-0 z-30 hidden h-svh flex-col gap-1 overflow-y-auto border-r px-3 py-4 backdrop-blur-[20px]"
         >
-          <RailContent operator={operator} pathname={pathname} />
+          <RailContent operator={operator} portalAccount={portalAccount} pathname={pathname} />
         </aside>
 
         <header className="rail:hidden bg-glass-strong border-line sticky top-0 z-30 flex h-14 items-center gap-2 border-b px-3 backdrop-blur-[16px]">
@@ -47,13 +46,15 @@ export function RailShell({ operator, children }: { operator: ShellOperator; chi
             <Menu className="size-5" />
           </Button>
           <Brand compact />
-          <Avatar name={operator.name} seed={operator.id} className="ml-auto" />
+          <span className="ml-auto inline-flex">
+            <UserMenu operator={operator} portalAccount={portalAccount} variant="avatar" />
+          </span>
         </header>
         <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
           <SheetContent side="left" className="gap-1 overflow-y-auto px-3 py-4">
             <SheetTitle className="sr-only">{t.shellUi.rail.menu}</SheetTitle>
             <SheetDescription className="sr-only">{t.shellUi.rail.label}</SheetDescription>
-            <RailContent operator={operator} pathname={pathname} inDrawer onNavigate={() => setDrawerOpen(false)} />
+            <RailContent operator={operator} portalAccount={portalAccount} pathname={pathname} inDrawer onNavigate={() => setDrawerOpen(false)} />
           </SheetContent>
         </Sheet>
 
@@ -67,11 +68,13 @@ export function RailShell({ operator, children }: { operator: ShellOperator; chi
 
 function RailContent({
   operator,
+  portalAccount,
   pathname,
   inDrawer = false,
   onNavigate,
 }: {
   operator: ShellOperator;
+  portalAccount: string;
   pathname: string;
   inDrawer?: boolean;
   onNavigate?: () => void;
@@ -89,7 +92,7 @@ function RailContent({
         ))}
       </nav>
       <div className="border-line mt-auto flex flex-col gap-2 border-t pt-3.5">
-        <OperatorRow operator={operator} />
+        <UserMenu operator={operator} portalAccount={portalAccount} variant="row" />
       </div>
     </>
   );

@@ -11,6 +11,6 @@ export const shellUi = {
     /** The panel's screens (spec §10), in rail order. */
     nav: { overview: "Przegląd", alerts: "Alarmy", events: "Zdarzenia", sources: "Źródła", rules: "Reguły", settings: "Ustawienia" },
   },
-  /** Stand-in for the signed-in operator until sign-in exists (src/components/shell/placeholder-operator.ts). */
+  /** The signed-in operator at the rail's foot (one role: every operator has the same rights). */
   operator: { role: "Operator" },
 } as const;

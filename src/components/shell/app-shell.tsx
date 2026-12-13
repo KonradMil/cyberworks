@@ -1,14 +1,18 @@
 import { PageHeader, type Crumb } from "./page-header";
-import { PLACEHOLDER_OPERATOR } from "./placeholder-operator";
 import { RailShell } from "./rail-shell";
+import type { ShellOperator } from "./user-menu";
 
 /**
  * Application frame (the shared mikroapps "Noc" shell): the rail on the left (`RailShell`: brand, the panel's screens,
  * the operator) and the content beside it. Pages wrap themselves in `<PageContainer>`.
- * The operator is a placeholder until sign-in exists (plan Task 5 passes the session's operator here).
+ * `operator` is the signed-in operator (`requireOperator()` in src/app/(app)/layout.tsx).
  */
-export function AppShell({ children }: { children: React.ReactNode }) {
-  return <RailShell operator={PLACEHOLDER_OPERATOR}>{children}</RailShell>;
+export function AppShell({ operator, portalAccount, children }: { operator: ShellOperator; portalAccount: string; children: React.ReactNode }) {
+  return (
+    <RailShell operator={operator} portalAccount={portalAccount}>
+      {children}
+    </RailShell>
+  );
 }
 
 /**
