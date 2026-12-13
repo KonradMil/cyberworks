@@ -337,11 +337,45 @@ describe("parseBatch – per-event rejections", () => {
       expect(rejectOne(event)).toBe("forbidden_attribute");
     });
 
-    it("allows keys that only contain a forbidden word", () => {
-      expect(acceptOne(ev({ attributes: { tokenType: "bearer", sessionCount: 2 } })).attributes).toEqual({
-        tokenType: "bearer",
-        sessionCount: 2,
-      });
+    it.each([
+      "access_token",
+      "user_email",
+      "sessionId",
+      "apiKey",
+      "X-Api-Key",
+      "api_key",
+      "tokenType",
+      "sessionCount",
+      "pass_word",
+      "userPwd",
+      "auth.header",
+      "bearer token",
+      "otp",
+      "OTPCode",
+      "mailAddress",
+      "e_mail",
+      "XMLSecret",
+      "clientSecret2",
+    ])("rejects %j by its words (ruling R8)", (key) => {
+      expect(rejectOne(ev({ attributes: { [key]: "x" } }))).toBe("forbidden_attribute");
+      expect(rejectOne(ev({ attributes: { outer: [{ [key]: 1 }] } }))).toBe("forbidden_attribute");
+    });
+
+    it("keeps ordinary keys allowed", () => {
+      const attributes = {
+        records: 1,
+        scenario: "ssh-bf",
+        method: "oidc",
+        duration: "4h",
+        format: "csv",
+        credentialType: "bearer",
+        author: "x",
+        mailbox: "inbox",
+        oauthProvider: "google",
+        sessions_total: 2,
+        topIps: [],
+      };
+      expect(acceptOne(ev({ attributes })).attributes).toEqual(attributes);
     });
   });
 

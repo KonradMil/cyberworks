@@ -14,8 +14,8 @@
  * 2. `unknown_kind` – `kind` neither in {@link EVENT_KINDS} nor `custom.<name>` ({@link CUSTOM_KIND_PATTERN}).
  * 3. `invalid_time` – `occurredAt` not ISO 8601 UTC with `Z`, older than 7 days or more than 5 minutes ahead.
  * 4. `invalid_ip` – `ip` is not a plain IPv4/IPv6 address (see {@link normaliseIp}).
- * 5. `forbidden_attribute` – any key in `attributes`, at any depth and in any casing, is one of
- *    {@link FORBIDDEN_ATTRIBUTE_KEYS} (exact key match, not substring: `tokenType` is fine).
+ * 5. `forbidden_attribute` – any key in `attributes`, at any depth, contains a word from
+ *    {@link FORBIDDEN_ATTRIBUTE_WORDS} (see {@link isForbiddenAttributeKey}).
  * 6. `attributes_too_large` – UTF-8 byte length of `JSON.stringify(attributes)` exceeds 4096.
  * 7. `invalid_entry` – kind-specific attributes: `http.summary` (strict, see {@link httpSummarySchema}),
  *    `data.export` (`records` integer ≥ 0), `crowdsec.decision` (`scenario` string, `duration` Go duration
@@ -61,18 +61,59 @@ export const MAX_EVENT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_EVENT_FUTURE_MS = 5 * 60 * 1000;
 export const HTTP_SUMMARY_MAX_TOP_IPS = 20;
 
-/** Attribute keys that would carry secrets or e-mails; compared case-insensitively against every key. */
-export const FORBIDDEN_ATTRIBUTE_KEYS: ReadonlySet<string> = new Set([
+/**
+ * Words that mark an attribute key as a likely carrier of secrets or e-mails (ruling R8).
+ *
+ * Rule: every attribute key, at any depth, is split into lowercase words on camelCase and letter→digit boundaries and on `_`, `-`,
+ * `.` and whitespace. The key is rejected (`forbidden_attribute`) when any word, any run of up to three adjacent
+ * words joined together (`X-Api-Key` → `apikey`), or the whole key with separators removed (`pass_word` →
+ * `password`) is in this set. So `access_token`, `user_email`, `sessionId`, `apiKey` and `X-Api-Key` are rejected,
+ * and so are harmless-looking keys such as `tokenType` or `sessionCount`: sources must pick neutral names
+ * (e.g. `credentialType`). Whole words only: `records`, `author`, `mailbox`, `oauthProvider` stay allowed.
+ */
+export const FORBIDDEN_ATTRIBUTE_WORDS: ReadonlySet<string> = new Set([
   "password",
   "passwd",
+  "pwd",
   "secret",
   "token",
   "authorization",
+  "auth",
   "cookie",
   "email",
-  "e-mail",
+  "mail",
   "session",
+  "apikey",
+  "bearer",
+  "otp",
 ]);
+
+const MAX_JOINED_WORDS = 3;
+
+/** Lowercase words of an attribute key: `XMLHttpToken_v2` → `xml`, `http`, `token`, `v`, `2`. */
+export function attributeKeyWords(key: string): string[] {
+  return key
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+    .replace(/([a-zA-Z])([0-9])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[\s_.\-]+/)
+    .filter((word) => word.length > 0);
+}
+
+/** True when the key matches {@link FORBIDDEN_ATTRIBUTE_WORDS} under the word rule described there. */
+export function isForbiddenAttributeKey(key: string): boolean {
+  const words = attributeKeyWords(key);
+  if (FORBIDDEN_ATTRIBUTE_WORDS.has(words.join(""))) return true;
+  for (let i = 0; i < words.length; i++) {
+    let joined = "";
+    for (let j = i; j < Math.min(words.length, i + MAX_JOINED_WORDS); j++) {
+      joined += words[j];
+      if (FORBIDDEN_ATTRIBUTE_WORDS.has(joined)) return true;
+    }
+  }
+  return false;
+}
 
 export type RejectReason =
   | "invalid_entry"
@@ -221,7 +262,7 @@ function scanAttributes(attributes: Record<string, unknown>): RejectReason | nul
       for (const item of value) stack.push(item);
     } else if (isPlainObject(value)) {
       for (const key of Object.keys(value)) {
-        if (FORBIDDEN_ATTRIBUTE_KEYS.has(key.toLowerCase())) return "forbidden_attribute";
+        if (isForbiddenAttributeKey(key)) return "forbidden_attribute";
         if (!isStorableString(key)) invalid = true;
         stack.push(value[key]);
       }
