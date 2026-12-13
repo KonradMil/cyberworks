@@ -241,12 +241,25 @@ export function escapeHtml(s: string): string {
 }
 
 /**
- * Minimal HTML version of a plain-text mail: every line escaped, blank lines split paragraphs, http(s) URLs become
- * links. No styles beyond the system font, no images, no tracking.
+ * Minimal HTML version of a plain-text mail: every line escaped, blank lines split paragraphs. Only URLs inside our
+ * own panel (`linkBase`, i.e. WATCHWORKS_PUBLIC_URL) become links; any other URL – which may come from an attacker
+ * through an alert title, reason or source name – stays plain, escaped text. No images, no tracking.
  */
-export function textToHtml(text: string): string {
-  const linkify = (line: string) =>
-    escapeHtml(line).replace(/https?:\/\/[^\s<>"']+/g, (url) => `<a href="${url}">${url}</a>`);
+export function textToHtml(text: string, linkBase?: string): string {
+  const base = linkBase?.replace(/\/+$/, "");
+  const ours = (url: string) =>
+    !!base && /^https?:\/\//.test(base) && (url === base || url.startsWith(`${base}/`) || url.startsWith(`${base}?`));
+  const linkify = (line: string) => {
+    let out = "";
+    let last = 0;
+    for (const m of line.matchAll(/https?:\/\/[^\s<>"']+/g)) {
+      const url = m[0].replace(/[.,;:)]+$/, "");
+      out += escapeHtml(line.slice(last, m.index));
+      out += ours(url) ? `<a href="${escapeHtml(url)}">${escapeHtml(url)}</a>` : escapeHtml(url);
+      last = m.index + url.length;
+    }
+    return out + escapeHtml(line.slice(last));
+  };
   const paragraphs = text
     .split(/\n{2,}/)
     .map((p) => `<p>${p.split("\n").map(linkify).join("<br>")}</p>`)

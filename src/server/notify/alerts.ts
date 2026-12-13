@@ -3,24 +3,24 @@
  * to every recipient with `smsCritical`. Idempotent: the handler re-reads the alert and sends only when its severity
  * is above `notifiedSeverity` (null = nothing sent yet), so a duplicate or late job does nothing.
  *
- * Outcome rules (controller rulings):
+ * Outcome rules (controller rulings R14/R15):
  * - closed alerts and alerts with an active mute are not notified;
- * - `notifiedSeverity` is set only when at least one channel delivered for that severity (or there is nobody to
- *   send to) and no retryable failure is pending;
+ * - every (recipient, channel) of the current severity is a row in `alert_deliveries`, claimed before sending: a row
+ *   that is `sent` or `failed_permanent` is never sent again, a claimed (`sending`) row is skipped by concurrent jobs;
  * - permanent failures (bad number, bad SMSAPI token, SMTP 5xx, channel not configured) are logged and do not block
- *   the other channel;
- * - a retryable failure (SMSAPI 5xx/429/timeout, SMTP 4xx/connection) makes the job throw after every recipient was
- *   tried, so pg-boss retries it (retryLimit 5, backoff). An SMS carries `idx` = alert + recipient with
- *   `check_idx`, so on a retry SMSAPI rejects one already sent as a duplicate (counted as delivered) instead of
- *   sending it twice. An e-mail that went through may be sent again on such a retry – one extra e-mail is the
- *   accepted price for never losing a critical SMS.
+ *   the other deliveries;
+ * - a retryable failure (SMSAPI 5xx/429/timeout, SMTP 4xx/connection, unknown errors) leaves its row
+ *   `failed_retryable` and makes the job throw, so pg-boss retries – only that delivery. SMS also carry
+ *   `idx` + `check_idx`, so SMSAPI rejects a resend of one that went out unnoticed (counted as delivered);
+ * - `notifiedSeverity` is set when every delivery of that severity is final (`sent` / `failed_permanent`) and at
+ *   least one is `sent` – or when there is no recipient at all (logged as a warning).
  *
  * Logs name recipients by id only – never an e-mail address, a phone number, the SMSAPI token or SMTP credentials.
  */
-import { and, eq, gt, inArray, isNull, notExists, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { db } from "@/db/client";
-import { alerts, mutes, recipients } from "@/db/schema";
+import { alertDeliveries, alerts, mutes, recipients, type DeliveryChannel, type DeliveryStatus } from "@/db/schema";
 import { t } from "@/i18n";
 import { severityRank, type Alert, type AlertId } from "@/server/alerts/service";
 import { SEVERITIES } from "@/server/ingest/contract";
@@ -48,7 +48,15 @@ export interface NotifyDeps {
   publicUrl?: string;
 }
 
-export type NotifyStatus = "sent" | "no_recipients" | "failed" | "already_notified" | "closed" | "muted" | "missing";
+export type NotifyStatus =
+  | "sent"
+  | "no_recipients"
+  | "failed"
+  | "in_progress"
+  | "already_notified"
+  | "closed"
+  | "muted"
+  | "missing";
 
 export interface NotifyResult {
   status: NotifyStatus;
@@ -97,7 +105,7 @@ function smsIdx(alertId: AlertId, recipientId: string): string {
   return `${alertId}${recipientId}`.replace(/-/g, "");
 }
 
-function alertEmail(alert: Alert, url: string) {
+function alertEmail(alert: Alert, url: string, linkBase: string) {
   const severity = t.notify.severity[alert.severity];
   const title = oneLine(alert.title);
   const text = t.notify.alertEmail.body({
@@ -110,7 +118,7 @@ function alertEmail(alert: Alert, url: string) {
     eventCount: alert.eventCount,
     url,
   });
-  return { subject: t.notify.alertEmail.subject({ severity, title }), text, html: textToHtml(text) };
+  return { subject: t.notify.alertEmail.subject({ severity, title }), text, html: textToHtml(text, linkBase) };
 }
 
 async function hasActiveMute(alert: Alert, now: Date): Promise<boolean> {
@@ -138,7 +146,52 @@ function describe(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** Handler of `alerts.notify`. Throws when a retryable failure needs pg-boss to run the job again. */
+/** A claimed delivery left in `sending` this long (a crashed job) may be claimed again. */
+export const STALE_SENDING_MS = 10 * 60_000;
+
+type Target = { recipientId: string; channel: DeliveryChannel; send: () => Promise<void> };
+
+/**
+ * Claims the ledger row of one delivery: inserts it as `sending`, or takes over a row in `failed_retryable` (or a
+ * `sending` row older than {@link STALE_SENDING_MS}). False = another job owns it or it is final – skip.
+ */
+async function claim(alert: Alert, recipientId: string, channel: DeliveryChannel, now: Date): Promise<boolean> {
+  const stale = new Date(now.getTime() - STALE_SENDING_MS);
+  const rows = await db
+    .insert(alertDeliveries)
+    .values({ alertId: alert.id, severity: alert.severity, recipientId, channel, status: "sending", attempts: 1, updatedAt: now })
+    .onConflictDoUpdate({
+      target: [alertDeliveries.alertId, alertDeliveries.severity, alertDeliveries.recipientId, alertDeliveries.channel],
+      set: { status: "sending", attempts: sql`${alertDeliveries.attempts} + 1`, updatedAt: now },
+      setWhere: or(
+        eq(alertDeliveries.status, "failed_retryable"),
+        and(eq(alertDeliveries.status, "sending"), lt(alertDeliveries.updatedAt, stale)),
+      ),
+    })
+    .returning({ status: alertDeliveries.status });
+  return rows.length > 0;
+}
+
+async function settle(alert: Alert, recipientId: string, channel: DeliveryChannel, status: DeliveryStatus, now: Date) {
+  await db
+    .update(alertDeliveries)
+    .set({ status, updatedAt: now })
+    .where(
+      and(
+        eq(alertDeliveries.alertId, alert.id),
+        eq(alertDeliveries.severity, alert.severity),
+        eq(alertDeliveries.recipientId, recipientId),
+        eq(alertDeliveries.channel, channel),
+      ),
+    );
+}
+
+/**
+ * Handler of `alerts.notify`. Every (recipient, channel) of the alert's current severity goes through the delivery
+ * ledger (`alert_deliveries`, ruling R15), so each message is sent at most once however often the job is retried
+ * or re-enqueued, and two concurrent jobs never send the same message. Throws (pg-boss retries) only while some
+ * delivery is `failed_retryable`; only that delivery is attempted again.
+ */
 export async function notifyAlert(alertId: AlertId, deps: NotifyDeps = {}): Promise<NotifyResult> {
   const now = deps.now ?? new Date();
   const result: NotifyResult = { status: "sent", emails: 0, sms: 0 };
@@ -153,73 +206,85 @@ export async function notifyAlert(alertId: AlertId, deps: NotifyDeps = {}): Prom
   const all = await db.select().from(recipients);
   const emailTo = all.filter((r) => r.emailAll && r.email);
   const smsTo = alert.severity === "critical" ? all.filter((r) => r.smsCritical && r.phone) : [];
+  if (alert.severity === "critical" && smsTo.length === 0) {
+    console.warn(`[notify] alert ${alert.id} is critical but no recipient gets SMS (smsCritical with a phone)`);
+  }
+  if (emailTo.length + smsTo.length === 0) {
+    console.warn(`[notify] alert ${alert.id} (${alert.severity}) has no recipients – nothing sent, marked notified`);
+    await markNotified(alert.id, alert.severity);
+    return { ...result, status: "no_recipients" };
+  }
 
-  let retryable: unknown = null;
-  let attempted = 0;
-  const fail = (channel: string, recipientId: string, err: unknown) => {
-    const again = isRetryable(err);
-    console.warn(
-      `[notify] alert ${alert.id}: ${channel} to recipient ${recipientId} failed (${again ? "retryable" : "permanent"}): ${describe(err)}`,
-    );
-    if (again) retryable ??= err;
-  };
-
-  if (emailTo.length + smsTo.length > 0) {
-    const url = alertUrl(deps.publicUrl ?? publicUrl(), alert.id);
-
-    if (emailTo.length > 0) {
-      const message = alertEmail(alert, url);
-      let transport: EmailTransport | null = null;
-      try {
-        transport = deps.email ?? getEmailTransport();
-      } catch (err) {
-        fail("e-mail", "*", err);
-      }
-      for (const r of emailTo) {
-        attempted += 1;
-        if (!transport) continue;
-        try {
+  const base = deps.publicUrl ?? publicUrl();
+  const url = alertUrl(base, alert.id);
+  const targets: Target[] = [];
+  if (emailTo.length > 0) {
+    const message = alertEmail(alert, url, base);
+    for (const r of emailTo) {
+      targets.push({
+        recipientId: r.id,
+        channel: "email",
+        send: async () => {
+          // Resolved per send: a missing SMTP config is a permanent failure of this delivery.
+          const transport = deps.email ?? getEmailTransport();
           await transport.send({ from: mailFrom(), to: { name: r.name, address: r.email! }, ...message });
           result.emails += 1;
-        } catch (err) {
-          fail("e-mail", r.id, err);
-        }
-      }
+        },
+      });
     }
-
-    if (smsTo.length > 0) {
-      const text = buildSmsText(alert.title, url);
-      let sender: SmsSender | null = null;
-      try {
-        sender = deps.sms ?? getSmsSender();
-      } catch (err) {
-        fail("SMS", "*", err);
-      }
-      for (const r of smsTo) {
-        attempted += 1;
-        if (!sender) continue;
-        try {
-          await sender.sendSms({ to: r.phone!, message: text, from: smsSenderName(), idx: smsIdx(alert.id, r.id) });
-          result.sms += 1;
-        } catch (err) {
-          if (err instanceof SmsApiDuplicateError) {
-            result.sms += 1; // Already delivered by an earlier attempt of this job.
-            continue;
+  }
+  if (smsTo.length > 0) {
+    const text = buildSmsText(alert.title, url);
+    for (const r of smsTo) {
+      targets.push({
+        recipientId: r.id,
+        channel: "sms",
+        send: async () => {
+          const sender = deps.sms ?? getSmsSender();
+          try {
+            await sender.sendSms({ to: r.phone!, message: text, from: smsSenderName(), idx: smsIdx(alert.id, r.id) });
+          } catch (err) {
+            // SMSAPI already has this idx: delivered by an attempt whose outcome was lost.
+            if (!(err instanceof SmsApiDuplicateError)) throw err;
           }
-          fail("SMS", r.id, err);
-        }
-      }
+          result.sms += 1;
+        },
+      });
     }
   }
 
-  if (retryable) throw retryable;
-  const delivered = result.emails + result.sms;
-  if (attempted > 0 && delivered === 0) {
-    console.warn(`[notify] alert ${alert.id}: no channel delivered (${alert.severity}); the sweep will try again`);
+  let retryable: unknown = null;
+  for (const target of targets) {
+    if (!(await claim(alert, target.recipientId, target.channel, now))) continue;
+    try {
+      await target.send();
+      await settle(alert, target.recipientId, target.channel, "sent", now);
+    } catch (err) {
+      const again = isRetryable(err);
+      console.warn(
+        `[notify] alert ${alert.id}: ${target.channel} to recipient ${target.recipientId} failed ` +
+          `(${again ? "retryable" : "permanent"}): ${describe(err)}`,
+      );
+      await settle(alert, target.recipientId, target.channel, again ? "failed_retryable" : "failed_permanent", now);
+      if (again) retryable ??= err;
+    }
+  }
+
+  // Outcome over the whole ledger of this severity (other jobs' deliveries included).
+  const ledger = await db
+    .select()
+    .from(alertDeliveries)
+    .where(and(eq(alertDeliveries.alertId, alert.id), eq(alertDeliveries.severity, alert.severity)));
+  const statusOf = new Map(ledger.map((row) => [`${row.recipientId}/${row.channel}`, row.status]));
+  const statuses = targets.map((tg) => statusOf.get(`${tg.recipientId}/${tg.channel}`));
+  if (statuses.includes("failed_retryable")) throw retryable ?? new Error(`alert ${alert.id}: deliveries pending retry`);
+  if (statuses.some((st) => st === "sending" || st === undefined)) return { ...result, status: "in_progress" };
+  if (!statuses.includes("sent")) {
+    console.warn(`[notify] alert ${alert.id}: every delivery failed permanently (${alert.severity})`);
     return { ...result, status: "failed" };
   }
   await markNotified(alert.id, alert.severity);
-  return { ...result, status: attempted === 0 ? "no_recipients" : "sent" };
+  return result;
 }
 
 /** Raises `notifiedSeverity` to `severity`, never lowers it (a concurrent job may have notified a higher one). */

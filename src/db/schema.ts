@@ -200,6 +200,33 @@ export const alertEvents = pgTable(
   (t) => [primaryKey({ columns: [t.alertId, t.sourceId, t.eventId] })],
 );
 
+/**
+ * Notification ledger (ruling R15): one row per (alert, severity, recipient, channel). A job claims a row before
+ * sending (`sending`), so a concurrent job skips it; `sent` and `failed_permanent` are final – never sent again.
+ * `failed_retryable` (or `sending` left behind by a crashed job for 10 min) may be claimed again.
+ */
+export const deliveryChannel = pgEnum("delivery_channel", ["email", "sms"]);
+export const deliveryStatus = pgEnum("delivery_status", ["sending", "sent", "failed_permanent", "failed_retryable"]);
+export type DeliveryChannel = (typeof deliveryChannel.enumValues)[number];
+export type DeliveryStatus = (typeof deliveryStatus.enumValues)[number];
+
+export const alertDeliveries = pgTable(
+  "alert_deliveries",
+  {
+    alertId: uuid()
+      .notNull()
+      .references(() => alerts.id, { onDelete: "cascade" }),
+    severity: severity().notNull(),
+    /** No FK: a removed recipient keeps its history (and its final rows stay final). */
+    recipientId: uuid().notNull(),
+    channel: deliveryChannel().notNull(),
+    status: deliveryStatus().notNull(),
+    attempts: integer().notNull().default(0),
+    updatedAt: tstz().notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.alertId, t.severity, t.recipientId, t.channel] })],
+);
+
 export const ruleSettings = pgTable("rule_settings", {
   ruleId: text().primaryKey(),
   enabled: boolean().notNull().default(true),

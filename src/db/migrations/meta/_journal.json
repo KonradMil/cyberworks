@@ -29,6 +29,13 @@
       "when": 1797167303958,
       "tag": "0003_received_at_index",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797169123682,
+      "tag": "0004_alert_deliveries",
+      "breakpoints": true
     }
   ]
 }

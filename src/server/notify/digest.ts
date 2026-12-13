@@ -136,7 +136,7 @@ export function renderDigest(
     d.footer,
   ].join("\n");
   const subject = d.subject({ date: formatInTimeZone(window.end, BUSINESS_TIME_ZONE, "dd.MM.yyyy") });
-  return { subject, text, html: textToHtml(text) };
+  return { subject, text, html: textToHtml(text, baseUrl) };
 }
 
 /** Handler of `digest.send`. Throws when a retryable SMTP failure needs pg-boss to run the job again. */

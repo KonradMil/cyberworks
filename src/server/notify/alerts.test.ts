@@ -1,7 +1,7 @@
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, db } from "@/db/client";
-import { alerts, mutes, recipients } from "@/db/schema";
+import { alertDeliveries, alerts, mutes, recipients } from "@/db/schema";
 import { uniq } from "@/test/db";
 import { buildSmsText, notifyAlert, sweepUnnotified, type NotifyDeps } from "./alerts";
 import { createMemoryTransport } from "./email";
@@ -181,7 +181,7 @@ describe("notifyAlert", () => {
     expect(logs.join("\n")).not.toContain("600100200");
   });
 
-  it("a retryable SMS failure fails the job (pg-boss retries) and the retry does not double-send the SMS", async () => {
+  it("a retryable SMS failure retries only that SMS: the e-mails and the delivered SMS are never sent again", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const alert = await createAlert({ severity: "critical" });
     let calls = 0;
@@ -189,22 +189,102 @@ describe("notifyAlert", () => {
 
     await expect(notifyAlert(alert.id, deps())).rejects.toThrow(/SMSAPI server error/);
     expect((await reload(alert.id)).notifiedSeverity).toBeNull();
-
-    // Retry: the SMS that went through comes back from SMSAPI as a duplicate idx (code 53) – counted as delivered.
-    const delivered = new Set(smsRequests.slice(1).map((p) => p.get("idx")));
+    expect(mail.sent).toHaveLength(2);
+    const failedIdx = smsRequests[0]!.get("idx");
     smsRequests = [];
-    smsReply = () => okSms();
-    const sender = createSmsApiClient({
-      token: TOKEN,
-      fetch: async (url, init) => {
-        const body = new URLSearchParams(String(init?.body));
-        smsRequests.push(body);
-        if (delivered.has(body.get("idx"))) return new Response(JSON.stringify({ error: 53, message: "dup" }), { status: 200 });
-        return okSms();
-      },
-    });
-    expect(await notifyAlert(alert.id, { ...deps(), sms: sender })).toMatchObject({ status: "sent", sms: 2 });
+    mail.clear();
+
+    // pg-boss retry: only the failed SMS is attempted again.
+    expect(await notifyAlert(alert.id, deps())).toMatchObject({ status: "sent", emails: 0, sms: 1 });
+    expect(mail.sent).toHaveLength(0);
+    expect(smsRequests.map((p) => p.get("idx"))).toEqual([failedIdx]);
     expect((await reload(alert.id)).notifiedSeverity).toBe("critical");
+    const ledger = await db.select().from(alertDeliveries).where(eq(alertDeliveries.alertId, alert.id));
+    expect(ledger.map((r) => r.status)).toEqual(["sent", "sent", "sent", "sent"]);
+    expect(ledger.find((r) => r.channel === "sms" && r.attempts === 2)).toBeDefined();
+  });
+
+  it("a persistent retryable SMS failure over all job retries and two sweeps sends each e-mail exactly once", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    smsReply = () => new Response("{}", { status: 503 });
+    const alert = await createAlert({ severity: "critical" });
+
+    // The job and its 5 pg-boss retries.
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await expect(notifyAlert(alert.id, deps())).rejects.toThrow(/SMSAPI server error/);
+    }
+    // Two sweep cycles re-enqueue it; the handler runs (and fails again) each time.
+    for (let cycle = 0; cycle < 2; cycle++) {
+      await sweepUnnotified(NOW, async (id) => {
+        if (id !== alert.id) return;
+        await notifyAlert(id, deps()).catch(() => {});
+      });
+    }
+    expect(mailTo()).toEqual(["anna@example.pl", "bartek@example.pl"]);
+    // The SMS were tried every time (2 recipients × 8 runs) – nothing went out, nothing was duplicated.
+    expect(smsRequests).toHaveLength(16);
+    expect((await reload(alert.id)).notifiedSeverity).toBeNull();
+  });
+
+  it("two concurrent jobs for one alert send each e-mail and SMS once", async () => {
+    const alert = await createAlert({ severity: "critical" });
+    const slow = {
+      async send(message: Parameters<typeof mail.send>[0]) {
+        await new Promise((r) => setTimeout(r, 30));
+        return mail.send(message);
+      },
+    };
+    const results = await Promise.all([
+      notifyAlert(alert.id, { ...deps(), email: slow }),
+      notifyAlert(alert.id, { ...deps(), email: slow }),
+    ]);
+    expect(mailTo()).toEqual(["anna@example.pl", "bartek@example.pl"]);
+    expect(smsPhones()).toEqual(["48600100200", "48600100300"]);
+    expect(results.map((r) => r.emails + r.sms).reduce((a, b) => a + b)).toBe(4);
+    // One of them finished last and saw the whole ledger final.
+    expect((await reload(alert.id)).notifiedSeverity).toBe("critical");
+  });
+
+  it("an SMS SMSAPI already has (duplicate idx) counts as delivered", async () => {
+    smsReply = () => new Response(JSON.stringify({ error: 53, message: "dup" }), { status: 200 });
+    const alert = await createAlert({ severity: "critical" });
+    expect(await notifyAlert(alert.id, deps())).toMatchObject({ status: "sent", sms: 2 });
+  });
+
+  it("warns when an alert has no recipients, and when a critical alert has no SMS recipient", async () => {
+    const warnings: string[] = [];
+    vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => void warnings.push(args.join(" ")));
+    const saved = await db.select().from(recipients);
+    try {
+      await db.update(recipients).set({ smsCritical: false });
+      const critical = await createAlert({ severity: "critical" });
+      expect(await notifyAlert(critical.id, deps())).toMatchObject({ status: "sent", sms: 0 });
+      expect(warnings.some((w) => w.includes(critical.id) && w.includes("critical") && w.includes("SMS"))).toBe(true);
+
+      await db.update(recipients).set({ emailAll: false });
+      const nobody = await createAlert({ severity: "warning" });
+      expect(await notifyAlert(nobody.id, deps())).toMatchObject({ status: "no_recipients" });
+      expect(warnings.some((w) => w.includes(nobody.id) && w.includes("warning") && w.includes("no recipients"))).toBe(true);
+      expect((await reload(nobody.id)).notifiedSeverity).toBe("warning");
+    } finally {
+      for (const r of saved) {
+        await db.update(recipients).set({ smsCritical: r.smsCritical, emailAll: r.emailAll }).where(eq(recipients.id, r.id));
+      }
+    }
+  });
+
+  it("links only to the panel: a URL in the title stays plain text in the HTML", async () => {
+    const alert = await createAlert({ title: "Zmień hasło: http://evil.example/reset", reason: "Patrz https://evil.example/x." });
+    await notifyAlert(alert.id, deps());
+    const html = mail.sent[0]!.html;
+    expect(html).not.toMatch(/<a [^>]*evil\.example/);
+    expect(html).toContain("http://evil.example/reset");
+    expect(html).toContain(`<a href="${PUBLIC_URL}/alarmy/${alert.id}">`);
+    // A look-alike host that merely starts with the base is not ours either.
+    const { textToHtml } = await import("./email");
+    expect(textToHtml(`${PUBLIC_URL}.evil.example/a`, PUBLIC_URL)).not.toContain("<a ");
+    expect(textToHtml(`${PUBLIC_URL}/alarmy/1`, PUBLIC_URL)).toContain("<a ");
+    expect(textToHtml(`${PUBLIC_URL}/alarmy/1`)).not.toContain("<a ");
   });
 
   it("all channels failing permanently leaves the alert unnotified (the sweep tries again)", async () => {
