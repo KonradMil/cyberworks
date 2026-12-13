@@ -11,14 +11,12 @@
  * exact; past the cap (a flood) or for traffic findings without refs, it follows the largest window count seen –
  * a conservative lower bound that never double-counts.
  */
-import { randomUUID } from "node:crypto";
 import { and, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db, type Transaction } from "@/db/client";
 import { alertEvents, alerts, mutes } from "@/db/schema";
 import { SEVERITIES, type Severity } from "@/server/ingest/contract";
-import { storeEvents } from "@/server/ingest/store";
+import { recordPanelChange as recordChange } from "@/server/panel/audit";
 import { MAX_EVENT_REFS, type Finding } from "@/server/rules/types";
-import { ensureInternalSource } from "@/server/sources/service";
 
 export type AlertId = string;
 export type Alert = typeof alerts.$inferSelect;
@@ -243,36 +241,4 @@ export async function mute(input: MuteInput, now: Date = new Date()): Promise<st
     .returning({ id: mutes.id });
   await recordChange(input.by, { action: "mute.create", ruleId: input.ruleId, groupKey: input.groupKey }, now);
   return row!.id;
-}
-
-/**
- * Stores a `panel.setting.changed` event (actor = operator `sub`). Attributes hold only the action and ids – never
- * the operator's free-text note or reason. Recording never undoes the change; a failure is logged.
- */
-async function recordChange(actorSub: string, attributes: Record<string, string>, now: Date): Promise<void> {
-  try {
-    const source = await ensureInternalSource();
-    await storeEvents(
-      source.id,
-      [
-        {
-          id: randomUUID(),
-          occurredAt: now,
-          kind: "panel.setting.changed",
-          severity: "info",
-          ip: null,
-          userAgent: null,
-          actorSub,
-          actorKey: null,
-          actorRole: null,
-          actorName: null,
-          target: "panel",
-          attributes,
-        },
-      ],
-      now,
-    );
-  } catch (err) {
-    console.error(`[alerts] could not record ${attributes.action}: ${(err as Error).message}`);
-  }
 }

@@ -8,30 +8,35 @@ import { normaliseIp } from "@/server/ingest/ip";
 
 export type IpMatcher = (ip: string | null | undefined) => boolean;
 
+/**
+ * One list entry in canonical form (`1.2.3.4`, `10.0.0.0/8`, `2001:db8::/32`), or null when it is neither a valid
+ * address nor a valid CIDR range. The panel validates `allowedIps` / `tunnelIps` with this before saving.
+ */
+export function normaliseIpEntry(raw: string): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  const slash = trimmed.indexOf("/");
+  if (slash === -1) return normaliseIp(trimmed);
+  const base = normaliseIp(trimmed.slice(0, slash));
+  const prefixText = trimmed.slice(slash + 1);
+  if (!base || !/^\d{1,3}$/.test(prefixText)) return null;
+  const prefix = Number(prefixText);
+  if (prefix > (isIP(base) === 6 ? 128 : 32)) return null;
+  return `${base}/${prefix}`;
+}
+
 /** Compiles a list once for repeated checks. */
 export function compileIpList(list: readonly string[]): IpMatcher {
   // One list per family: a single BlockList would match IPv4 against IPv6 ranges via mapped addresses (`::/0`).
   const lists = { ipv4: new BlockList(), ipv6: new BlockList() };
   let entries = 0;
   for (const raw of list) {
-    if (typeof raw !== "string") continue;
-    const trimmed = raw.trim();
-    const slash = trimmed.indexOf("/");
-    if (slash === -1) {
-      const ip = normaliseIp(trimmed);
-      if (!ip) continue;
-      const family = isIP(ip) === 6 ? "ipv6" : "ipv4";
-      lists[family].addAddress(ip, family);
-      entries++;
-      continue;
-    }
-    const base = normaliseIp(trimmed.slice(0, slash));
-    const prefixText = trimmed.slice(slash + 1);
-    if (!base || !/^\d{1,3}$/.test(prefixText)) continue;
+    const entry = normaliseIpEntry(raw);
+    if (!entry) continue;
+    const [base, prefixText] = entry.split("/") as [string, string | undefined];
     const family = isIP(base) === 6 ? "ipv6" : "ipv4";
-    const prefix = Number(prefixText);
-    if (prefix > (family === "ipv6" ? 128 : 32)) continue;
-    lists[family].addSubnet(base, prefix, family);
+    if (prefixText === undefined) lists[family].addAddress(base, family);
+    else lists[family].addSubnet(base, Number(prefixText), family);
     entries++;
   }
   return (raw) => {
