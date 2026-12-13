@@ -12,11 +12,13 @@
 import { pl } from "./pl";
 import { shellUi } from "./modules/shell-ui";
 import { overview } from "./modules/overview";
+import { rules } from "./modules/rules";
 
 /** Module texts by module key (keys must not collide with the top-level keys of `pl`). */
 export const moduleMessages = {
   shellUi,
   overview,
+  rules,
 } as const;
 
 type Collisions = keyof typeof pl & keyof typeof moduleMessages;

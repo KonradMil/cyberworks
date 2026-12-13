@@ -1,0 +1,186 @@
+/**
+ * Loads everything one evaluation run needs, with a bounded number of queries: one events query per window length
+ * (each kind is read once, over the longest window any enabled rule wants for it), one per traffic table, sources,
+ * settings, and one query per history look-up type. Rules then run synchronously over the result
+ * (context.ts → `evaluateRule`).
+ */
+import { and, eq, gte, inArray, isNotNull, lt, lte, sql } from "drizzle-orm";
+import { z } from "zod";
+import { db, type DbOrTx } from "@/db/client";
+import { events, settings, sources, trafficMinutes, trafficTopIps } from "@/db/schema";
+import { MAX_EVENT_FUTURE_MS } from "@/server/ingest/contract";
+import { eventWindowStart, trafficWindowStart, type WindowData } from "./context";
+import { accountOf } from "./keys";
+import type { AnyEffectiveRule } from "./registry";
+import type { EventRow, HistoryReader, RuleSettingsValues } from "./types";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const ipListSchema = z.array(z.string());
+
+/** Reads `tunnelIps` / `allowedIps`; a missing or malformed value counts as an empty list (and is logged). */
+export async function loadRuleSettings(database: DbOrTx = db): Promise<RuleSettingsValues> {
+  const rows = await database
+    .select()
+    .from(settings)
+    .where(inArray(settings.key, ["tunnelIps", "allowedIps"]));
+  const read = (key: keyof RuleSettingsValues): string[] => {
+    const row = rows.find((r) => r.key === key);
+    if (!row) return [];
+    const parsed = ipListSchema.safeParse(row.value);
+    if (!parsed.success) {
+      console.warn(`[rules] setting ${key} is not a string array – treated as empty`);
+      return [];
+    }
+    return parsed.data;
+  };
+  return { tunnelIps: read("tunnelIps"), allowedIps: read("allowedIps") };
+}
+
+export async function loadWindow(rules: readonly AnyEffectiveRule[], now: Date, database: DbOrTx = db): Promise<WindowData> {
+  const until = new Date(now.getTime() + MAX_EVENT_FUTURE_MS);
+
+  // Events: longest window per kind, then one query per distinct window length.
+  const kindMinutes = new Map<string, number>();
+  let trafficMinutesNeeded = 0;
+  let topIpMinutesNeeded = 0;
+  let countryLookbackDays = 0;
+  let countryWindowMinutes = 0;
+  let exportLookbackDays = 0;
+  let exportWindowMinutes = 0;
+  for (const { def, params } of rules) {
+    const minutes = def.windowMinutes(params);
+    for (const kind of def.kinds) kindMinutes.set(kind, Math.max(kindMinutes.get(kind) ?? 0, minutes));
+    const needs = def.needs?.(params) ?? {};
+    if (needs.traffic) trafficMinutesNeeded = Math.max(trafficMinutesNeeded, minutes);
+    if (needs.topIps) topIpMinutesNeeded = Math.max(topIpMinutesNeeded, minutes);
+    if (needs.countryLookbackDays) {
+      countryLookbackDays = Math.max(countryLookbackDays, needs.countryLookbackDays);
+      countryWindowMinutes = Math.max(countryWindowMinutes, minutes);
+    }
+    if (needs.exportLookbackDays) {
+      exportLookbackDays = Math.max(exportLookbackDays, needs.exportLookbackDays);
+      exportWindowMinutes = Math.max(exportWindowMinutes, minutes);
+    }
+  }
+  const kindsByMinutes = new Map<number, string[]>();
+  for (const [kind, minutes] of kindMinutes) kindsByMinutes.set(minutes, [...(kindsByMinutes.get(minutes) ?? []), kind]);
+
+  const eventRows: EventRow[] = [];
+  for (const [minutes, kinds] of kindsByMinutes) {
+    const rows = await database
+      .select()
+      .from(events)
+      .where(and(inArray(events.kind, kinds), gte(events.occurredAt, eventWindowStart(now, minutes)), lte(events.occurredAt, until)));
+    eventRows.push(...rows);
+  }
+
+  const traffic =
+    trafficMinutesNeeded > 0
+      ? await database
+          .select()
+          .from(trafficMinutes)
+          .where(and(gte(trafficMinutes.minute, trafficWindowStart(now, trafficMinutesNeeded)), lte(trafficMinutes.minute, now)))
+      : [];
+  const topIps =
+    topIpMinutesNeeded > 0
+      ? await database
+          .select()
+          .from(trafficTopIps)
+          .where(and(gte(trafficTopIps.minute, trafficWindowStart(now, topIpMinutesNeeded)), lte(trafficTopIps.minute, now)))
+      : [];
+
+  const sourceRows = await database.select().from(sources);
+  const ruleSettingsValues = await loadRuleSettings(database);
+
+  const history: HistoryReader = {
+    countryFirstSeen: await loadCountryHistory(database, eventRows, now, until, countryLookbackDays, countryWindowMinutes),
+    exportMedian: await loadExportMedians(database, eventRows, now, exportLookbackDays, exportWindowMinutes),
+  };
+
+  return { now, events: eventRows, traffic, topIps, sources: sourceRows, settings: ruleSettingsValues, history };
+}
+
+/**
+ * Earliest successful login per (account, country) since `now − lookback − window` for the accounts that logged in
+ * within the window – one grouped query. A login is "first from a country" when the account has an earlier login
+ * (from anywhere) but none from that country.
+ */
+async function loadCountryHistory(
+  database: DbOrTx,
+  windowEvents: readonly EventRow[],
+  now: Date,
+  until: Date,
+  lookbackDays: number,
+  windowMinutes: number,
+): Promise<HistoryReader["countryFirstSeen"]> {
+  if (lookbackDays === 0) return () => false;
+  const subs = [
+    ...new Set(windowEvents.filter((e) => e.kind === "auth.login.success" && e.actorSub && e.country).map((e) => e.actorSub!)),
+  ];
+  if (subs.length === 0) return () => false;
+  const since = new Date(eventWindowStart(now, windowMinutes).getTime() - lookbackDays * DAY_MS);
+  const country = sql<string>`upper(${events.country})`;
+  const rows = await database
+    .select({ actorSub: events.actorSub, country, first: sql<Date>`min(${events.occurredAt})`.mapWith(events.occurredAt) })
+    .from(events)
+    .where(
+      and(
+        eq(events.kind, "auth.login.success"),
+        inArray(events.actorSub, subs),
+        isNotNull(events.country),
+        gte(events.occurredAt, since),
+        lte(events.occurredAt, until),
+      ),
+    )
+    .groupBy(events.actorSub, country);
+  const firstSeen = new Map<string, Map<string, number>>();
+  for (const row of rows) {
+    if (!row.actorSub) continue;
+    const byCountry = firstSeen.get(row.actorSub) ?? new Map<string, number>();
+    byCountry.set(row.country, row.first.getTime());
+    firstSeen.set(row.actorSub, byCountry);
+  }
+  return (actorSub, countryCode, at) => {
+    const byCountry = firstSeen.get(actorSub);
+    if (!byCountry) return false;
+    const atMs = at.getTime();
+    const earliestAnywhere = Math.min(...byCountry.values());
+    if (earliestAnywhere >= atMs) return false; // no earlier login at all: no baseline
+    const earliestHere = byCountry.get(countryCode.toUpperCase());
+    return earliestHere === undefined || earliestHere >= atMs;
+  };
+}
+
+/** Median exported `records` per account over `[now − lookback, window start)` – one grouped query. */
+async function loadExportMedians(
+  database: DbOrTx,
+  windowEvents: readonly EventRow[],
+  now: Date,
+  lookbackDays: number,
+  windowMinutes: number,
+): Promise<HistoryReader["exportMedian"]> {
+  if (lookbackDays === 0) return () => null;
+  const actors = [
+    ...new Set(windowEvents.filter((e) => e.kind === "data.export").map(accountOf).filter((a): a is string => a !== null)),
+  ];
+  if (actors.length === 0) return () => null;
+  const actor = sql<string>`coalesce(${events.actorSub}, ${events.actorKey})`;
+  const rows = await database
+    .select({
+      actor,
+      median: sql<number>`percentile_cont(0.5) within group (order by (${events.attributes}->>'records')::numeric)`.mapWith(Number),
+    })
+    .from(events)
+    .where(
+      and(
+        eq(events.kind, "data.export"),
+        inArray(actor, actors),
+        sql`jsonb_typeof(${events.attributes}->'records') = 'number'`,
+        gte(events.occurredAt, new Date(now.getTime() - lookbackDays * DAY_MS)),
+        lt(events.occurredAt, eventWindowStart(now, windowMinutes)),
+      ),
+    )
+    .groupBy(actor);
+  const medians = new Map(rows.map((r) => [r.actor, r.median]));
+  return (a) => medians.get(a) ?? null;
+}
