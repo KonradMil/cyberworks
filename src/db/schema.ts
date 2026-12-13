@@ -1,2 +1,234 @@
-/** Drizzle schema (`casing: "snake_case"`). Empty until plan Task 2 adds the WatchWorks tables. */
-export {};
+/**
+ * Drizzle schema (`casing: "snake_case"`). All timestamps are `timestamptz` and hold UTC instants.
+ * Enumerated values are Postgres enums (`source_kind`, `severity`, `alert_state`).
+ */
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  boolean,
+  char,
+  index,
+  inet,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  serial,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+const tstz = () => timestamp({ withTimezone: true, mode: "date" });
+
+export const sourceKind = pgEnum("source_kind", ["app", "server"]);
+export const severity = pgEnum("severity", ["info", "notice", "warning", "critical"]);
+export const alertState = pgEnum("alert_state", ["open", "acknowledged", "closed"]);
+
+export type SourceKind = (typeof sourceKind.enumValues)[number];
+export type Severity = (typeof severity.enumValues)[number];
+export type AlertState = (typeof alertState.enumValues)[number];
+
+/** Panel operators: mikroapps `sub` values allowed into the panel (besides the organization check). */
+export const operators = pgTable("operators", {
+  subject: text().primaryKey(),
+  name: text().notNull(),
+  addedAt: tstz().notNull().defaultNow(),
+  addedBy: text(),
+});
+
+/** Apps and servers that send events. */
+export const sources = pgTable("sources", {
+  id: uuid().primaryKey().defaultRandom(),
+  name: text().notNull().unique(),
+  kind: sourceKind().notNull(),
+  environment: text().notNull(),
+  expectedIntervalSeconds: integer().notNull().default(60),
+  /** Null = the default trap-path list. */
+  trapPaths: text().array(),
+  lastSeenAt: tstz(),
+  agentVersion: text(),
+  droppedTotal: bigint({ mode: "number" }).notNull().default(0),
+  createdAt: tstz().notNull().defaultNow(),
+  disabledAt: tstz(),
+});
+
+/** Ingest keys. Only the SHA-256 hex of the key is stored; `prefix` (first 8 chars) is for display. */
+export const sourceKeys = pgTable(
+  "source_keys",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    sourceId: uuid()
+      .notNull()
+      .references(() => sources.id, { onDelete: "cascade" }),
+    keyHash: text().notNull().unique(),
+    prefix: text().notNull(),
+    createdAt: tstz().notNull().defaultNow(),
+    expiresAt: tstz(),
+    revokedAt: tstz(),
+  },
+  (t) => [index("source_keys_source_id_idx").on(t.sourceId)],
+);
+
+/** Security events. `id` is chosen by the source, so (sourceId, id) makes retried batches idempotent. */
+export const events = pgTable(
+  "events",
+  {
+    sourceId: uuid()
+      .notNull()
+      .references(() => sources.id),
+    id: uuid().notNull(),
+    occurredAt: tstz().notNull(),
+    receivedAt: tstz().notNull().defaultNow(),
+    kind: text().notNull(),
+    severity: severity().notNull(),
+    ip: inet(),
+    country: char({ length: 2 }),
+    asn: integer(),
+    userAgent: text(),
+    actorSub: text(),
+    actorKey: text(),
+    /** System account name (e.g. an SSH user); never an e-mail. */
+    actorName: text(),
+    actorRole: text(),
+    target: text(),
+    attributes: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (t) => [
+    primaryKey({ columns: [t.sourceId, t.id] }),
+    index("events_kind_occurred_at_idx").on(t.kind, t.occurredAt),
+    index("events_ip_occurred_at_idx").on(t.ip, t.occurredAt),
+    index("events_actor_sub_occurred_at_idx").on(t.actorSub, t.occurredAt),
+    index("events_actor_key_occurred_at_idx").on(t.actorKey, t.occurredAt),
+    index("events_source_id_occurred_at_idx").on(t.sourceId, t.occurredAt),
+  ],
+);
+
+/** Per-minute traffic counts without IPs (13-month retention). `minute` is truncated UTC. */
+export const trafficMinutes = pgTable(
+  "traffic_minutes",
+  {
+    sourceId: uuid()
+      .notNull()
+      .references(() => sources.id),
+    minute: tstz().notNull(),
+    status2xx: integer().notNull().default(0),
+    status3xx: integer().notNull().default(0),
+    status4xx: integer().notNull().default(0),
+    status5xx: integer().notNull().default(0),
+    count401: integer().notNull().default(0),
+    count403: integer().notNull().default(0),
+    count404: integer().notNull().default(0),
+    count429: integer().notNull().default(0),
+    avgMs: integer().notNull().default(0),
+    maxMs: integer().notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.sourceId, t.minute] })],
+);
+
+/** Top client IPs per source and minute (90-day retention, carries IPs). */
+export const trafficTopIps = pgTable(
+  "traffic_top_ips",
+  {
+    sourceId: uuid()
+      .notNull()
+      .references(() => sources.id),
+    minute: tstz().notNull(),
+    ip: inet().notNull(),
+    requests: integer().notNull().default(0),
+    errors4xx: integer().notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.sourceId, t.minute, t.ip] })],
+);
+
+/** Grouped alerts: at most one non-closed alert per (ruleId, groupKey). */
+export const alerts = pgTable(
+  "alerts",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    ruleId: text().notNull(),
+    groupKey: text().notNull(),
+    severity: severity().notNull(),
+    state: alertState().notNull().default("open"),
+    title: text().notNull(),
+    reason: text().notNull(),
+    firstSeenAt: tstz().notNull(),
+    lastSeenAt: tstz().notNull(),
+    eventCount: integer().notNull().default(0),
+    sourceIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
+    acknowledgedBy: text(),
+    closedBy: text(),
+    note: text(),
+    /** Set when the alert's events are reduced to a summary after 90 days. */
+    summary: jsonb(),
+    /** Highest severity a notification was already sent for (prevents repeat sends). */
+    notifiedSeverity: text(),
+  },
+  (t) => [
+    // Raw column name: the column is `state` in both casings.
+    uniqueIndex("alerts_open_rule_group_uq")
+      .on(t.ruleId, t.groupKey)
+      .where(sql`state <> 'closed'`),
+    index("alerts_state_last_seen_at_idx").on(t.state, t.lastSeenAt),
+  ],
+);
+
+/** Events linked to an alert (max 200 per alert, enforced by the application). No FK to events: they expire. */
+export const alertEvents = pgTable(
+  "alert_events",
+  {
+    alertId: uuid()
+      .notNull()
+      .references(() => alerts.id, { onDelete: "cascade" }),
+    sourceId: uuid().notNull(),
+    eventId: uuid().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.alertId, t.sourceId, t.eventId] })],
+);
+
+export const ruleSettings = pgTable("rule_settings", {
+  ruleId: text().primaryKey(),
+  enabled: boolean().notNull().default(true),
+  params: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+});
+
+export const mutes = pgTable(
+  "mutes",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    ruleId: text().notNull(),
+    groupKey: text().notNull(),
+    /** Null = muted until removed. */
+    until: tstz(),
+    reason: text().notNull(),
+    createdBy: text().notNull(),
+    createdAt: tstz().notNull().defaultNow(),
+  },
+  (t) => [index("mutes_rule_group_idx").on(t.ruleId, t.groupKey)],
+);
+
+export const recipients = pgTable("recipients", {
+  id: uuid().primaryKey().defaultRandom(),
+  name: text().notNull(),
+  email: text(),
+  /** E.164, e.g. +48600100200. */
+  phone: text(),
+  smsCritical: boolean().notNull().default(false),
+  emailAll: boolean().notNull().default(false),
+  digest: boolean().notNull().default(false),
+});
+
+/** Key/value settings (keys: `tunnelIps`, `allowedIps`). */
+export const settings = pgTable("settings", {
+  key: text().primaryKey(),
+  value: jsonb().notNull(),
+});
+
+export const ruleRuns = pgTable("rule_runs", {
+  id: serial().primaryKey(),
+  startedAt: tstz().notNull().defaultNow(),
+  finishedAt: tstz(),
+  error: text(),
+});
