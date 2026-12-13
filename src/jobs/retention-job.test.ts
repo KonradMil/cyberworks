@@ -5,7 +5,7 @@ import { closeDb, db } from "@/db/client";
 import { alertEvents, alerts, events, ruleRuns, trafficMinutes, trafficTopIps } from "@/db/schema";
 import { createSource } from "@/server/sources/service";
 import { uniq } from "@/test/db";
-import { runRetention } from "./retention-job";
+import { mergeSummaries, runRetention } from "./retention-job";
 
 const NOW = new Date();
 const daysAgo = (d: number) => new Date(NOW.getTime() - d * 86_400_000);
@@ -86,7 +86,7 @@ describe("retention.run", () => {
     expect(await linksOf(alertId)).toEqual([]);
   });
 
-  it("summarises from what remains when some linked events are already gone, and only once", async () => {
+  it("summarises from what remains when some linked events are already gone; missing ones only lose their link", async () => {
     const old = await insertEvent(daysAgo(100), "ssh.login.failure", "2001:db8::1");
     const alertId = await insertAlert("open", daysAgo(1), [old, randomUUID()]);
 
@@ -99,11 +99,39 @@ describe("retention.run", () => {
       lastAt: daysAgo(100).toISOString(),
     });
 
-    // A later link (summary already written) is not re-summarised; its dangling link is cleaned up.
+    // A later link to a missing event adds nothing to the summary; the dangling link is deleted.
     await db.insert(alertEvents).values({ alertId, sourceId, eventId: randomUUID() });
     await runRetention({ now: NOW });
     expect((await alertRow(alertId))?.summary).toEqual(summary);
     expect(await linksOf(alertId)).toEqual([]);
+    await db.delete(alerts).where(eq(alerts.id, alertId));
+  });
+
+  it("folds only links past the cutoff, keeps young links and accumulates across runs", async () => {
+    const old = await insertEvent(daysAgo(91), "auth.login.failure", "192.0.2.10");
+    const young = await insertEvent(daysAgo(10), "http.scan", "192.0.2.10");
+    const alertId = await insertAlert("open", daysAgo(10), [old, young]);
+
+    await runRetention({ now: NOW });
+    expect((await alertRow(alertId))?.summary).toEqual({
+      kinds: { "auth.login.failure": 1 },
+      ips: [{ ip: "192.0.2.10", count: 1 }],
+      firstAt: daysAgo(91).toISOString(),
+      lastAt: daysAgo(91).toISOString(),
+    });
+    expect((await linksOf(alertId)).map((l) => l.eventId)).toEqual([young]);
+    expect(await eventIds([old, young])).toEqual([young]);
+
+    // 85 days later the young event is past 90 days too: folded in, the summary counts both.
+    await runRetention({ now: new Date(NOW.getTime() + 85 * 86_400_000) });
+    expect((await alertRow(alertId))?.summary).toEqual({
+      kinds: { "auth.login.failure": 1, "http.scan": 1 },
+      ips: [{ ip: "192.0.2.10", count: 2 }],
+      firstAt: daysAgo(91).toISOString(),
+      lastAt: daysAgo(10).toISOString(),
+    });
+    expect(await linksOf(alertId)).toEqual([]);
+    expect(await eventIds([young])).toEqual([]);
     await db.delete(alerts).where(eq(alerts.id, alertId));
   });
 
@@ -147,5 +175,34 @@ describe("retention.run", () => {
 
     await db.delete(alerts).where(inArray(alerts.id, [closedRecent, openOld, ackOld]));
     await db.delete(ruleRuns).where(eq(ruleRuns.id, keptRun!.id));
+  });
+});
+
+describe("mergeSummaries", () => {
+  it("adds kinds, sums ips then keeps the top 10, spans firstAt/lastAt; null times start empty", () => {
+    const base = {
+      kinds: { a: 2 },
+      ips: Array.from({ length: 10 }, (_, i) => ({ ip: `10.0.0.${i}`, count: 10 - i })),
+      firstAt: "2026-01-02T00:00:00.000Z",
+      lastAt: "2026-01-05T00:00:00.000Z",
+    };
+    const merged = mergeSummaries(base, {
+      kinds: { a: 1, b: 3 },
+      ips: [
+        { ip: "10.0.0.9", count: 20 },
+        { ip: "10.9.9.9", count: 2 },
+      ],
+      firstAt: "2026-01-01T00:00:00.000Z",
+      lastAt: "2026-01-03T00:00:00.000Z",
+    });
+    expect(merged.kinds).toEqual({ a: 3, b: 3 });
+    expect(merged.ips).toHaveLength(10);
+    expect(merged.ips[0]).toEqual({ ip: "10.0.0.9", count: 21 });
+    // 10.9.9.9 (2) ties with 10.0.0.8 (2) for the last place; ties go by ip, so 10.9.9.9 is cut.
+    expect(merged.ips.map((r) => r.ip)).toContain("10.0.0.8");
+    expect(merged.ips.map((r) => r.ip)).not.toContain("10.9.9.9");
+    expect(merged.firstAt).toBe("2026-01-01T00:00:00.000Z");
+    expect(merged.lastAt).toBe("2026-01-05T00:00:00.000Z");
+    expect(mergeSummaries({ kinds: {}, ips: [], firstAt: null, lastAt: null }, base)).toEqual(base);
   });
 });

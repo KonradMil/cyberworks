@@ -1,9 +1,9 @@
 /**
  * `retention.run` (daily 03:30 Europe/Warsaw, queue policy `exclusive`): applies the retention policy.
  *
- * - Events (carry IP/account) older than 90 days are deleted. First, every alert that links such an event and has
- *   no summary yet gets `alerts.summary` written from its linked events still present, and its `alert_events`
- *   rows are deleted – the alert outlives its events as a summary.
+ * - Events (carry IP/account) older than 90 days are deleted. First, for every alert with links to such events (or
+ *   to events already gone), exactly those links are folded into `alerts.summary` (accumulated across runs) and
+ *   deleted; links to events still stored stay, so the alert detail keeps them (ruling R16).
  * - `traffic_top_ips` (carry IPs): 90 days.
  * - `traffic_minutes` (counts, no IP), closed alerts (by `last_seen_at`) and `rule_runs`: 13 calendar months.
  *   Open and acknowledged alerts are kept regardless of age.
@@ -17,22 +17,45 @@ import { db } from "@/db/client";
 import { deleteExpiredAuthData } from "@/server/auth/service";
 
 export const RETENTION_BATCH = 10_000;
-/** Alerts summarised per round (each in its own short transaction). */
+/** Alerts folded per round (each in its own short transaction). */
 const SUMMARY_ROUND = 500;
 const TOP_IPS = 10;
 
 export interface AlertSummary {
   kinds: Record<string, number>;
+  /** Top {@link TOP_IPS} by count; counts are kept so later folds merge correctly. */
   ips: { ip: string; count: number }[];
-  /** ISO 8601 UTC; null only when none of the alert's events remained and the alert has no times (never in practice). */
+  /** ISO 8601 UTC, min / max `occurredAt` of the folded events; null while nothing was folded. */
   firstAt: string | null;
   lastAt: string | null;
 }
 
+const EMPTY_SUMMARY: AlertSummary = { kinds: {}, ips: [], firstAt: null, lastAt: null };
+
+/** Adds `delta` to `base`: kinds summed, ips summed then cut to the top 10, firstAt = min, lastAt = max. */
+export function mergeSummaries(base: AlertSummary, delta: AlertSummary): AlertSummary {
+  const kinds = { ...base.kinds };
+  for (const [kind, count] of Object.entries(delta.kinds)) kinds[kind] = (kinds[kind] ?? 0) + count;
+  const ips = new Map(base.ips.map((r) => [r.ip, r.count]));
+  for (const r of delta.ips) ips.set(r.ip, (ips.get(r.ip) ?? 0) + r.count);
+  const pick = (a: string | null, b: string | null, fn: (x: number, y: number) => number) =>
+    a === null ? b : b === null ? a : new Date(fn(Date.parse(a), Date.parse(b))).toISOString();
+  return {
+    kinds,
+    ips: [...ips]
+      .map(([ip, count]) => ({ ip, count }))
+      .sort((x, y) => y.count - x.count || (x.ip < y.ip ? -1 : x.ip > y.ip ? 1 : 0))
+      .slice(0, TOP_IPS),
+    firstAt: pick(base.firstAt, delta.firstAt, Math.min),
+    lastAt: pick(base.lastAt, delta.lastAt, Math.max),
+  };
+}
+
 export interface RetentionResult {
   summarisedAlerts: number;
+  /** Links folded into summaries or pointing at already-deleted events, removed. */
+  foldedLinks: number;
   events: number;
-  orphanLinks: number;
   trafficTopIps: number;
   trafficMinutes: number;
   closedAlerts: number;
@@ -59,37 +82,46 @@ async function deleteInBatches(statement: (limit: number) => SQL, batchSize: num
   }
 }
 
-/** Writes the summary of one alert (only if it has none) from its linked events, then drops its links. */
-async function summariseAlert(alertId: string): Promise<boolean> {
+/**
+ * Folds the alert's links to events past `cutoff` (or already gone) into its summary and deletes exactly those
+ * links, under the alert row lock. Missing events contribute nothing; only their links are removed.
+ */
+async function foldAlertLinks(alertId: string, cutoff: SQL): Promise<{ folded: number; links: number } | null> {
   return db.transaction(async (tx) => {
-    const [alert] = await tx.execute<{ first_seen_at: string; last_seen_at: string }>(sql`
-      select first_seen_at, last_seen_at from alerts where id = ${alertId} and summary is null for update`);
-    if (!alert) return false;
+    const [alert] = await tx.execute<{ summary: AlertSummary | null }>(sql`
+      select summary from alerts where id = ${alertId} for update`);
+    if (!alert) return null;
 
-    const linked = sql`
+    const stale = sql`
       select e.kind, host(e.ip) as ip, e.occurred_at from alert_events ae
       join events e on e.source_id = ae.source_id and e.id = ae.event_id
-      where ae.alert_id = ${alertId}`;
+      where ae.alert_id = ${alertId} and e.occurred_at < ${cutoff}`;
     const kinds = await tx.execute<{ kind: string; count: number }>(
-      sql`select kind, count(*)::int as count from (${linked}) l group by kind order by kind`,
+      sql`select kind, count(*)::int as count from (${stale}) l group by kind`,
     );
-    const ips = await tx.execute<{ ip: string; count: number }>(sql`
-      select ip, count(*)::int as count from (${linked}) l where ip is not null
-      group by ip order by count desc, ip limit ${TOP_IPS}`);
-    const [range] = await tx.execute<{ first_at: string | null; last_at: string | null }>(
-      sql`select min(occurred_at) as first_at, max(occurred_at) as last_at from (${linked}) l`,
+    // All IPs of this fold (not only the top 10), so the merge with the stored counts ranks correctly.
+    const ips = await tx.execute<{ ip: string; count: number }>(
+      sql`select ip, count(*)::int as count from (${stale}) l where ip is not null group by ip`,
     );
+    const [range] = await tx.execute<{ first_at: Date | string | null; last_at: Date | string | null }>(
+      sql`select min(occurred_at) as first_at, max(occurred_at) as last_at from (${stale}) l`,
+    );
+    const folded = kinds.reduce((n, r) => n + r.count, 0);
 
-    const summary: AlertSummary = {
-      kinds: Object.fromEntries(kinds.map((r) => [r.kind, r.count])),
-      ips: ips.map((r) => ({ ip: r.ip, count: r.count })),
-      // None of the linked events left (all deleted earlier): fall back to the alert's own times.
-      firstAt: iso(range?.first_at ?? alert.first_seen_at),
-      lastAt: iso(range?.last_at ?? alert.last_seen_at),
-    };
-    await tx.execute(sql`update alerts set summary = ${JSON.stringify(summary)}::jsonb where id = ${alertId}`);
-    await tx.execute(sql`delete from alert_events where alert_id = ${alertId}`);
-    return true;
+    if (folded > 0) {
+      const summary = mergeSummaries(alert.summary ?? EMPTY_SUMMARY, {
+        kinds: Object.fromEntries(kinds.map((r) => [r.kind, r.count])),
+        ips: ips.map((r) => ({ ip: r.ip, count: r.count })),
+        firstAt: iso(range?.first_at ?? null),
+        lastAt: iso(range?.last_at ?? null),
+      });
+      await tx.execute(sql`update alerts set summary = ${JSON.stringify(summary)}::jsonb where id = ${alertId}`);
+    }
+    const deleted = await tx.execute(sql`
+      delete from alert_events ae where ae.alert_id = ${alertId} and not exists (
+        select 1 from events e
+        where e.source_id = ae.source_id and e.id = ae.event_id and e.occurred_at >= ${cutoff})`);
+    return { folded, links: deleted.count };
   });
 }
 
@@ -100,17 +132,21 @@ export async function runRetention(options: RetentionOptions = {}): Promise<Rete
   const eventCutoff = sql`(${at} - interval '90 days')`;
   const longCutoff = sql`(${at} - interval '13 months')`;
 
-  // 1. Summaries for alerts that link an event about to go (or already gone).
+  // 1. Fold links to events about to go (or already gone) into their alerts' summaries.
   let summarisedAlerts = 0;
+  let foldedLinks = 0;
   for (;;) {
     const candidates = await db.execute<{ id: string }>(sql`
-      select a.id from alerts a
-      where a.summary is null and exists (
-        select 1 from alert_events ae
-        left join events e on e.source_id = ae.source_id and e.id = ae.event_id
-        where ae.alert_id = a.id and (e.id is null or e.occurred_at < ${eventCutoff}))
+      select distinct ae.alert_id as id from alert_events ae
+      left join events e on e.source_id = ae.source_id and e.id = ae.event_id
+      where e.id is null or e.occurred_at < ${eventCutoff}
       limit ${SUMMARY_ROUND}`);
-    for (const { id } of candidates) if (await summariseAlert(id)) summarisedAlerts++;
+    for (const { id } of candidates) {
+      const result = await foldAlertLinks(id, eventCutoff);
+      if (!result) continue;
+      if (result.folded > 0) summarisedAlerts++;
+      foldedLinks += result.links;
+    }
     if (candidates.length < SUMMARY_ROUND) break;
   }
 
@@ -119,16 +155,6 @@ export async function runRetention(options: RetentionOptions = {}): Promise<Rete
     (n) => sql`
       delete from events where (source_id, id) in (
         select source_id, id from events where occurred_at < ${eventCutoff} limit ${n})`,
-    batchSize,
-  );
-
-  // 3. Links of already-summarised alerts that now point at deleted events.
-  const orphanLinks = await deleteInBatches(
-    (n) => sql`
-      delete from alert_events where (alert_id, source_id, event_id) in (
-        select ae.alert_id, ae.source_id, ae.event_id from alert_events ae
-        where not exists (select 1 from events e where e.source_id = ae.source_id and e.id = ae.event_id)
-        limit ${n})`,
     batchSize,
   );
 
@@ -165,8 +191,8 @@ export async function runRetention(options: RetentionOptions = {}): Promise<Rete
 
   return {
     summarisedAlerts,
+    foldedLinks,
     events,
-    orphanLinks,
     trafficTopIps,
     trafficMinutes,
     closedAlerts,
