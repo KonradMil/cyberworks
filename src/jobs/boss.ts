@@ -1,6 +1,6 @@
 import { PgBoss, type SendOptions } from "pg-boss";
 import type { JobName, JobPayloads } from "./definitions";
-import { JOB_NAMES } from "./definitions";
+import { JOB_NAMES, QUEUE_POLICIES } from "./definitions";
 
 const g = globalThis as unknown as { __boss?: Promise<PgBoss>; __bossStopping?: boolean };
 
@@ -24,7 +24,7 @@ export function getBoss(): Promise<PgBoss> {
     const boss = new PgBoss({ connectionString: url, max: 5 });
     boss.on("error", (err) => console.error("[pg-boss]", err));
     await boss.start();
-    for (const name of JOB_NAMES) await boss.createQueue(name);
+    for (const name of JOB_NAMES) await boss.createQueue(name, { policy: QUEUE_POLICIES[name] });
     return boss;
   })();
   return g.__boss;

@@ -27,3 +27,8 @@ export function accountCountryKey(actorSub: string, country: string): string {
 export function accountOf(event: { actorSub: string | null; actorKey: string | null }): string | null {
   return event.actorSub ?? event.actorKey ?? null;
 }
+
+/** `kind:<event kind>` (internal `engine-truncated` findings of the rules job). */
+export function kindKey(kind: string): string {
+  return `kind:${kind}`;
+}
