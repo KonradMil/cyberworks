@@ -1,0 +1,48 @@
+/** Shared texts of the panel screens (`t.panel.…`): labels of states, severities, statuses and action errors. */
+export const panel = {
+  severity: {
+    info: "Informacja",
+    notice: "Uwaga",
+    warning: "Ostrzeżenie",
+    critical: "Krytyczny",
+  },
+  alertState: {
+    open: "Otwarty",
+    acknowledged: "Potwierdzony",
+    closed: "Zamknięty",
+  },
+  sourceStatus: {
+    alive: "żyje",
+    silent: "milczy",
+    dropping: "porzuca",
+    internal: "wewnętrzne",
+    disabled: "wyłączone",
+  },
+  sourceKind: {
+    app: "Aplikacja",
+    server: "Serwer",
+  },
+  never: "nigdy",
+  empty: "—",
+  saved: "Zapisano.",
+  copy: "Kopiuj",
+  copied: "Skopiowano.",
+  copyFailed: "Nie udało się skopiować. Zaznacz tekst i skopiuj ręcznie.",
+  timeZoneNote: "Czas polski",
+  errors: {
+    generic: "Coś poszło nie tak. Spróbuj ponownie.",
+    invalid: "Popraw zaznaczone pola.",
+    notFound: "Nie znaleziono – mogło zostać usunięte w międzyczasie.",
+    alertNotOpen: "Ten alarm nie jest już otwarty.",
+    alertClosed: "Ten alarm jest już zamknięty.",
+    sourceNameReserved: "Ta nazwa jest zarezerwowana dla samej centrali.",
+    sourceNameTaken: "Źródło o tej nazwie już istnieje.",
+    ruleParams: "Popraw zaznaczone progi – wartość jest spoza dozwolonego zakresu.",
+    ruleParamsCombination: "Te wartości razem się wykluczają (np. początek po końcu).",
+    ipInvalid: (entries: string) => `To nie są adresy IP ani zakresy CIDR: ${entries}`,
+    ipTooMany: (max: number) => `Za dużo wpisów (limit: ${max}).`,
+    phoneInvalid: "Podaj numer w formacie +48600100200.",
+    smsNeedsPhone: "SMS o krytycznych alarmach wymaga numeru telefonu.",
+    emailNeeded: "E-maile o alarmach i podsumowanie wymagają adresu e-mail.",
+  },
+} as const;

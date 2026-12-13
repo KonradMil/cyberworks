@@ -15,6 +15,10 @@ import { overview } from "./modules/overview";
 import { rules } from "./modules/rules";
 import { alerts } from "./modules/alerts";
 import { notify } from "./modules/notify";
+import { panel } from "./modules/panel";
+import { events } from "./modules/events";
+import { sources } from "./modules/sources";
+import { settings } from "./modules/settings";
 
 /** Module texts by module key (keys must not collide with the top-level keys of `pl`). */
 export const moduleMessages = {
@@ -23,6 +27,10 @@ export const moduleMessages = {
   rules,
   alerts,
   notify,
+  panel,
+  events,
+  sources,
+  settings,
 } as const;
 
 type Collisions = keyof typeof pl & keyof typeof moduleMessages;
