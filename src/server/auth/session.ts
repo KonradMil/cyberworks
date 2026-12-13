@@ -57,12 +57,4 @@ export async function requireOperator(): Promise<SessionContext> {
   return session;
 }
 
-export function sessionCookieOptions(expiresAt: Date) {
-  return {
-    httpOnly: true,
-    sameSite: (process.env.NODE_ENV === "production" ? "none" : "lax") as "none" | "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    expires: expiresAt,
-  };
-}
+export { sessionCookieOptions } from "./cookie-options";

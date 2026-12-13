@@ -14,12 +14,4 @@ export function redirectTo(location: URL | string, status: 302 | 303 = 303): Nex
   return res;
 }
 
-/**
- * Production uses `None` so a sign-in started inside the portal's miniapp dialog survives the cross-site callback.
- * `None` requires `Secure`, so local http stays `Lax`.
- */
-export const cookieBase = {
-  httpOnly: true,
-  sameSite: (process.env.NODE_ENV === "production" ? "none" : "lax") as "none" | "lax",
-  secure: process.env.NODE_ENV === "production",
-};
+export { cookieBase } from "./cookie-options";
