@@ -46,11 +46,11 @@ export const rules = {
         `kiedy nikt z zespołu zwykle tego nie robi, co może oznaczać przejęte konto.`,
     },
     "ssh-admin-outside-tunnel": {
-      name: "Logowanie administracyjne SSH spoza tunelu",
-      title: (v: { ip: string }) => `Logowanie SSH spoza tunelu z adresu ${v.ip}`,
+      name: "Logowanie administracyjne SSH spoza serwera pośredniczącego",
+      title: (v: { ip: string }) => `SSH spoza serwera pośredniczącego: ${v.ip}`,
       reason: (v: { ip: string; account: string }) =>
         `Konto administracyjne ${v.account} zalogowało się przez SSH z adresu ${v.ip}, który nie jest adresem ` +
-        `serwera tunelowego, a zapora powinna takie połączenie zablokować.`,
+        `serwera pośredniczącego, a zapora powinna takie połączenie zablokować.`,
     },
     "http-scan-ip": {
       name: "Skok błędów 401/403/404 z jednego adresu (skanowanie)",

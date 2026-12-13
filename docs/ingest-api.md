@@ -180,12 +180,12 @@ bez których dana reguła zdarzenia nie zauważy – zdarzenie zostanie przyjęt
 | `data.export` | eksport danych (CSV, API) | `records`: liczba całkowita ≥ 0 | `records`, konto (`actor.sub` / `actor.key`) |
 | `http.summary` | podsumowanie ruchu z jednej minuty (niżej) | cały obiekt – ścisły schemat niżej | `status`, `topIps` |
 | `http.suspicious_path` | żądanie o ścieżkę-pułapkę (`/.env`, `/.git/` …) albo POST na `/wp-login.php` / `/xmlrpc.php` | – | `ip`, `target` = ścieżka; `method` (np. `"POST"`) dla reguły WordPress |
-| `ssh.login.success` | udane logowanie SSH **konta administracyjnego** | – | `ip`, `actor.name`; spoza adresu tunelu = alarm krytyczny |
+| `ssh.login.success` | udane logowanie SSH **konta administracyjnego** | – | `ip`, `actor.name`; spoza adresu serwera pośredniczącego = alarm krytyczny |
 | `ssh.login.failure` | nieudane logowanie SSH konta administracyjnego | – | – |
 | `ssh.sftp.login.success` | udane logowanie SFTP klienta (konta stron) | – | – |
 | `ssh.sftp.login.failure` | nieudane logowanie SFTP klienta | – | – |
-| `vpn.session.start` | połączenie z serwerem tunelowym (WireGuard) | – | – |
-| `vpn.session.end` | rozłączenie z serwerem tunelowym | – | – |
+| `vpn.session.start` | (nieużywane – WireGuard zastąpiony tunelem SSH) | – | – |
+| `vpn.session.end` | (nieużywane) | – | – |
 | `crowdsec.decision` | decyzja CrowdSec o adresie | `scenario`, `duration`, `origin` (niżej) | `ip`, `origin` |
 | `panel.login` | logowanie do panelu CyberWorks (zapisuje sama centrala) | – | – |
 | `panel.setting.changed` | zmiana w panelu CyberWorks (zapisuje sama centrala) | – | – |
@@ -193,7 +193,7 @@ bez których dana reguła zdarzenia nie zauważy – zdarzenie zostanie przyjęt
 
 Uwagi:
 
-- **SSH a SFTP**: reguła „Udane logowanie administracyjne SSH nie z adresu tunelu” patrzy tylko na
+- **SSH a SFTP**: reguła „Udane logowanie administracyjne SSH nie z adresu serwera pośredniczącego” patrzy tylko na
   `ssh.login.success`. Logowania kont SFTP klientów (zmienne adresy) wysyłaj jako `ssh.sftp.login.*`, inaczej każde
   da alarm krytyczny.
 - **`custom.<nazwa>`**: wzorzec `^custom\.[a-z][a-z0-9_.]{0,62}$` (małe litery, cyfry, `_`, `.`). Inny rodzaj spoza

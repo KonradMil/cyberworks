@@ -8,8 +8,8 @@ z logowaniem przez portal mikroapps.
 
 - Kontrakt dla źródeł (klucze, endpointy, rodzaje zdarzeń, limity, ponawianie, przykłady curl/PHP/Python):
   **[docs/ingest-api.md](docs/ingest-api.md)**.
-- Projekt i plan (w worktree mikroapps `.claude/worktrees/cybersec-monitoring-app-09e7dd`):
-  `docs/superpowers/specs/2026-12-13-watchworks-design.md`, `docs/superpowers/plans/2026-12-13-watchworks-central.md`.
+- Projekt i plan: [docs/superpowers/specs/2026-12-13-cyberworks-design.md](docs/superpowers/specs/2026-12-13-cyberworks-design.md),
+  [docs/superpowers/plans/2026-12-13-cyberworks-central.md](docs/superpowers/plans/2026-12-13-cyberworks-central.md).
 - Zasady pracy w repozytorium: [CLAUDE.md](CLAUDE.md).
 
 ## Spis treści

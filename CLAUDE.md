@@ -1,9 +1,8 @@
 # CyberWorks – monitoring bezpieczeństwa usług mikroapps (narzędzie wewnętrzne)
 
 Centrala zbiera zdarzenia bezpieczeństwa z aplikacji mikroapps i serwerów, wykrywa podejrzane wzorce regułami i
-wysyła alarmy (e-mail, SMS). Panel tylko dla naszego zespołu. Projekt i plan (w worktree mikroapps
-`.claude/worktrees/cybersec-monitoring-app-09e7dd`): `docs/superpowers/specs/2026-12-13-watchworks-design.md`,
-`docs/superpowers/plans/2026-12-13-watchworks-central.md`.
+wysyła alarmy (e-mail, SMS). Panel tylko dla naszego zespołu. Projekt i plan: `docs/superpowers/specs/2026-12-13-cyberworks-design.md`,
+`docs/superpowers/plans/2026-12-13-cyberworks-central.md`.
 Szkielet przejęty z KanbanWorks (`/Users/konrad/Projects/kanbanworks`) – tam szukaj wzorców.
 
 ## Stos
