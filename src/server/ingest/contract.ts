@@ -12,6 +12,7 @@
  *    `severity` outside {@link SEVERITIES}, `actor.key` not 64 hex chars, over-long strings, strings with NUL or
  *    unpaired surrogates (Postgres rejects them), `attributes` not a plain JSON object.
  * 2. `unknown_kind` – `kind` neither in {@link EVENT_KINDS} nor `custom.<name>` ({@link CUSTOM_KIND_PATTERN}).
+ *    `reserved_kind` – `panel.*` or `custom.source.*`, written only by WatchWorks itself ({@link isReservedKind}).
  * 3. `invalid_time` – `occurredAt` not ISO 8601 UTC with `Z`, older than 7 days or more than 5 minutes ahead.
  * 4. `invalid_ip` – `ip` is not a plain IPv4/IPv6 address (see {@link normaliseIp}).
  * 5. `forbidden_attribute` – any key in `attributes`, at any depth, contains a word from
@@ -72,7 +73,8 @@ export const HTTP_SUMMARY_MAX_TOP_IPS = 20;
  * Rule: every attribute key, at any depth, is split into lowercase words on camelCase and letter→digit boundaries and on `_`, `-`,
  * `.` and whitespace. The key is rejected (`forbidden_attribute`) when any word, any run of up to three adjacent
  * words joined together (`X-Api-Key` → `apikey`), or the whole key with separators removed (`pass_word` →
- * `password`) is in this set. So `access_token`, `user_email`, `sessionId`, `apiKey` and `X-Api-Key` are rejected,
+ * `password`) is in this set – each also with a trailing `s` or `es` removed, so plurals count (`emails`, `tokens`,
+ * `cookies`, `sessions`, `apiKeys`). So `access_token`, `user_email`, `sessionId`, `apiKey` and `X-Api-Key` are rejected,
  * and so are harmless-looking keys such as `tokenType` or `sessionCount`: sources must pick neutral names
  * (e.g. `credentialType`). Whole words only: `records`, `author`, `mailbox`, `oauthProvider` stay allowed.
  */
@@ -106,15 +108,24 @@ export function attributeKeyWords(key: string): string[] {
     .filter((word) => word.length > 0);
 }
 
+/** The word itself or its singular (a trailing `s` / `es` removed) is a forbidden word. */
+function isForbiddenWord(word: string): boolean {
+  return (
+    FORBIDDEN_ATTRIBUTE_WORDS.has(word) ||
+    (word.endsWith("s") && FORBIDDEN_ATTRIBUTE_WORDS.has(word.slice(0, -1))) ||
+    (word.endsWith("es") && FORBIDDEN_ATTRIBUTE_WORDS.has(word.slice(0, -2)))
+  );
+}
+
 /** True when the key matches {@link FORBIDDEN_ATTRIBUTE_WORDS} under the word rule described there. */
 export function isForbiddenAttributeKey(key: string): boolean {
   const words = attributeKeyWords(key);
-  if (FORBIDDEN_ATTRIBUTE_WORDS.has(words.join(""))) return true;
+  if (isForbiddenWord(words.join(""))) return true;
   for (let i = 0; i < words.length; i++) {
     let joined = "";
     for (let j = i; j < Math.min(words.length, i + MAX_JOINED_WORDS); j++) {
       joined += words[j];
-      if (FORBIDDEN_ATTRIBUTE_WORDS.has(joined)) return true;
+      if (isForbiddenWord(joined)) return true;
     }
   }
   return false;
@@ -123,6 +134,7 @@ export function isForbiddenAttributeKey(key: string): boolean {
 export type RejectReason =
   | "invalid_entry"
   | "unknown_kind"
+  | "reserved_kind"
   | "invalid_time"
   | "invalid_ip"
   | "attributes_too_large"
@@ -166,6 +178,14 @@ export type ParsedBatch = { events: NormalisedEvent[]; rejected: RejectedEvent[]
 
 export function isKnownKind(kind: string): boolean {
   return (EVENT_KINDS as readonly string[]).includes(kind) || CUSTOM_KIND_PATTERN.test(kind);
+}
+
+/**
+ * Kinds only WatchWorks itself writes (its own source, through `storeEvents`, never through ingest): `panel.*` and
+ * `custom.source.*` (e.g. `custom.source.dropped` from heartbeats). An external source sending one is rejected.
+ */
+export function isReservedKind(kind: string): boolean {
+  return kind.startsWith("panel.") || kind.startsWith("custom.source.");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -326,6 +346,7 @@ function parseEvent(raw: unknown, now: Date): Check<NormalisedEvent> {
   const e = parsed.data;
 
   if (!isKnownKind(e.kind)) return fail("unknown_kind");
+  if (isReservedKind(e.kind)) return fail("reserved_kind");
 
   if (!utcTimestamp.safeParse(e.occurredAt).success) return fail("invalid_time");
   const occurredAt = new Date(e.occurredAt);

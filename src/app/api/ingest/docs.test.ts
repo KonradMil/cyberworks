@@ -11,6 +11,7 @@ const doc = readFileSync(fileURLToPath(new URL("../../../../docs/ingest-api.md",
 const REJECT_REASONS = {
   invalid_entry: true,
   unknown_kind: true,
+  reserved_kind: true,
   invalid_time: true,
   invalid_ip: true,
   attributes_too_large: true,
@@ -40,6 +41,14 @@ describe("docs/ingest-api.md", () => {
 
   it.each([...FORBIDDEN_ATTRIBUTE_WORDS])("lists forbidden attribute word %s", (word) => {
     expect(doc).toContain(`\`${word}\``);
+  });
+
+  it("states that plurals of the forbidden words count and which kinds are reserved", () => {
+    for (const plural of ["`emails`", "`tokens`", "`passwords`", "`cookies`", "`secrets`", "`sessions`"]) {
+      expect(doc).toContain(plural);
+    }
+    expect(doc).toContain("`panel.*`");
+    expect(doc).toContain("`custom.source.*`");
   });
 
   it("states the batch limit", () => {

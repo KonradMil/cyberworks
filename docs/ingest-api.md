@@ -198,10 +198,9 @@ Uwagi:
   da alarm krytyczny.
 - **`custom.<nazwa>`**: wzorzec `^custom\.[a-z][a-z0-9_.]{0,62}$` (małe litery, cyfry, `_`, `.`). Inny rodzaj spoza
   tabeli → `unknown_kind`. Przestrzeń `custom.source.*` jest **zarezerwowana dla centrali** (`custom.source.dropped`
-  z heartbeatu) – nie wysyłaj takich rodzajów; zdarzenie `custom.source.dropped` wysłane przez źródło zostałoby
-  przyjęte i liczone przez regułę „Źródło porzuca zdarzenia”.
-- `panel.login` i `panel.setting.changed` zapisuje centrala jako własne źródło `watchworks` (bez klucza); źródła
-  zewnętrzne nie powinny ich wysyłać.
+  z heartbeatu) – takie zdarzenie wysłane przez źródło jest odrzucane (`reserved_kind`).
+- `panel.login` i `panel.setting.changed` zapisuje centrala jako własne źródło `watchworks` (bez klucza); wysłane
+  przez źródło zewnętrzne są odrzucane (`reserved_kind`). Tak samo każdy inny rodzaj `panel.*`.
 
 ### `http.summary`
 
@@ -260,7 +259,7 @@ wielkość liter; lista ustawiana w regule); decyzje z list społeczności przyc
 
 `records` – liczba całkowita ≥ 0 (liczba wyeksportowanych rekordów); inne klucze dozwolone (np. `format`). Reguła
 „Nietypowo duży eksport danych” porównuje ją z medianą eksportów tego samego konta z 30 dni (> 3×) i z progiem
-10 000 rekordów.
+10 000 rekordów; eksporty poniżej 100 rekordów nigdy go nie wywołują.
 
 ## 5. Zakazane klucze w `attributes`
 
@@ -272,11 +271,15 @@ litery. Zdarzenie jest odrzucane (`forbidden_attribute`), gdy w zbiorze zakazany
 - którykolwiek ciąg do **trzech** sąsiednich słów złączonych razem (`X-Api-Key` → `apikey`),
 - cały klucz bez separatorów (`pass_word` → `password`).
 
+Każdy z tych kandydatów sprawdzany jest także po obcięciu końcowego `s` lub `es`, więc liczba mnoga też jest
+zakazana: `emails`, `tokens`, `passwords`, `cookies`, `secrets`, `sessions`, `apiKeys`.
+
 Zakazane słowa: `password`, `passwd`, `pwd`, `secret`, `token`, `authorization`, `auth`, `cookie`, `email`, `mail`,
 `session`, `apikey`, `bearer`, `otp`.
 
 Odrzucane są więc m.in. `access_token`, `user_email`, `sessionId`, `apiKey`, `X-Api-Key`, `Authorization`, a także
-niewinnie wyglądające `tokenType` czy `sessionCount` – wybieraj neutralne nazwy (`credentialType`, `visits`).
+niewinnie wyglądające `tokenType`, `sessionCount` czy `sessions_total` – wybieraj neutralne nazwy (`credentialType`,
+`visits`).
 Liczą się tylko całe słowa: `records`, `author`, `mailbox`, `oauthProvider` są dozwolone. Sprawdzane są **klucze**,
 nie wartości – wartości też nie mogą zawierać sekretów ani e-maili (to obowiązek źródła). `forbidden_attribute`
 wygrywa z innymi błędami w `attributes`, więc wyciek sekretu zawsze jest zgłoszony jako taki.
@@ -310,6 +313,7 @@ Powody odrzucenia (sprawdzane w tej kolejności, wygrywa pierwszy):
 |---|---|
 | `invalid_entry` | zdarzenie nie jest obiektem; nieznane pole (w zdarzeniu lub `actor`); zły typ; `id` nie jest UUID; `severity` spoza listy; `actor.key` nie jest 64 znakami hex; za długi tekst; NUL lub niesparowany surogat; `attributes` nie jest zwykłym obiektem |
 | `unknown_kind` | `kind` spoza [§4](#4-rodzaje-zdarzeń) i niepasujący do `custom.<nazwa>` |
+| `reserved_kind` | `kind` zarezerwowany dla centrali: `panel.*` albo `custom.source.*` |
 | `invalid_time` | `occurredAt` nie jest ISO 8601 UTC z `Z` albo jest starsze niż 7 dni lub ponad 5 min w przyszłości |
 | `invalid_ip` | `ip` nie jest czystym adresem IPv4/IPv6 ([§3](#adres-ip)) |
 | `forbidden_attribute` | zakazany klucz w `attributes` ([§5](#5-zakazane-klucze-w-attributes)) |

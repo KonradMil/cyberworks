@@ -194,8 +194,8 @@ describe("parseBatch – a valid mixed batch", () => {
     expect(acceptOne(ev({ userAgent: "Zażółć 🦊", attributes: { note: "gęś 🦊" } })).userAgent).toBe("Zażółć 🦊");
   });
 
-  it("accepts every listed kind", () => {
-    for (const kind of EVENT_KINDS) {
+  it("accepts every listed kind an external source may send", () => {
+    for (const kind of EVENT_KINDS.filter((k) => !k.startsWith("panel."))) {
       const attributes =
         kind === "http.summary"
           ? httpSummary()
@@ -278,6 +278,18 @@ describe("parseBatch – per-event rejections", () => {
       expect(rejectOne(ev({ kind }))).toBe("unknown_kind");
     });
 
+    it.each(["panel.login", "panel.setting.changed", "custom.source.dropped", "custom.source.other"])(
+      "rejects %s, reserved for the centre's own source, as reserved_kind",
+      (kind) => {
+        expect(rejectOne(ev({ kind }))).toBe("reserved_kind");
+      },
+    );
+
+    it("still accepts custom kinds that merely start like the reserved space", () => {
+      expect(acceptOne(ev({ kind: "custom.sources.sync" })).kind).toBe("custom.sources.sync");
+      expect(acceptOne(ev({ kind: "custom.panelist" })).kind).toBe("custom.panelist");
+    });
+
     it("accepts custom.backup.done", () => {
       expect(acceptOne(ev({ kind: "custom.backup.done" })).kind).toBe("custom.backup.done");
     });
@@ -358,6 +370,19 @@ describe("parseBatch – per-event rejections", () => {
       "e_mail",
       "XMLSecret",
       "clientSecret2",
+      // Plurals: a trailing "s" / "es" is stripped before the word check.
+      "emails",
+      "user_emails",
+      "tokens",
+      "refreshTokens",
+      "passwords",
+      "cookies",
+      "secrets",
+      "sessions",
+      "sessions_total",
+      "otps",
+      "apiKeys",
+      "passwdes",
     ])("rejects %j by its words (ruling R8)", (key) => {
       expect(rejectOne(ev({ attributes: { [key]: "x" } }))).toBe("forbidden_attribute");
       expect(rejectOne(ev({ attributes: { outer: [{ [key]: 1 }] } }))).toBe("forbidden_attribute");
@@ -374,7 +399,8 @@ describe("parseBatch – per-event rejections", () => {
         author: "x",
         mailbox: "inbox",
         oauthProvider: "google",
-        sessions_total: 2,
+        addresses: 2,
+        statuses: ["ok"],
         topIps: [],
       };
       expect(acceptOne(ev({ attributes })).attributes).toEqual(attributes);
