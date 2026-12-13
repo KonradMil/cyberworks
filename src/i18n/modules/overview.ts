@@ -9,6 +9,15 @@ export const overview = {
   sourcesLink: "Zarządzaj źródłami",
   noSources: "Nie ma jeszcze żadnego źródła. Dodaj pierwsze w zakładce Źródła.",
   lastSeen: (when: string) => `ostatnio: ${when}`,
+  /** Banner when notification is not working (same conditions as `notify` in /api/health). */
+  notifyProblem: {
+    title: "Powiadomienia nie docierają",
+    stale: (count: number) =>
+      `Alarmy czekające na powiadomienie dłużej niż 15 minut: ${count}. Sprawdź, czy działa worker i ustawienia SMTP / SMSAPI.`,
+    staleLink: "Pokaż alarmy",
+    noEmailRecipient: "Żaden odbiorca nie dostaje alarmów e-mailem. Dodaj odbiorcę z adresem e-mail i zaznacz „E-mail o każdym alarmie”.",
+    noEmailRecipientLink: "Odbiorcy w ustawieniach",
+  },
   traffic: {
     title: "Ruch i błędy – 24 h",
     description: "Żądania HTTP ze wszystkich źródeł na godzinę (czas polski).",

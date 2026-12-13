@@ -2,6 +2,7 @@
 import "dotenv/config";
 import { closeDb } from "@/db/client";
 import { notifyAlert } from "@/server/notify/alerts";
+import { missingNotifyEnv, notifyEnvError, smsRecipientsExist } from "@/server/notify/config";
 import { sendDigest } from "@/server/notify/digest";
 import { getBoss, stopBoss } from "./boss";
 import { DIGEST_CRON, DIGEST_TZ, NOTIFY_RETRY, RETENTION_CRON, RETENTION_TZ, RULES_RUN_CRON } from "./definitions";
@@ -10,6 +11,14 @@ import { runRulesJob } from "./rules-job";
 import { installShutdown } from "./shutdown";
 
 async function main() {
+  // Refuse to start without the notification settings: alerts would otherwise reach nobody, silently.
+  const startupError = notifyEnvError(missingNotifyEnv(process.env, { sms: await smsRecipientsExist() }));
+  if (startupError) {
+    console.error(startupError);
+    await closeDb();
+    process.exit(1);
+  }
+
   const boss = await getBoss();
 
   // `rules.run`: queue policy `exclusive` (definitions.ts) – a run still going when the next minute fires makes

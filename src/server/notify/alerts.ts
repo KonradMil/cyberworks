@@ -8,7 +8,8 @@
  * - every (recipient, channel) of the current severity is a row in `alert_deliveries`, claimed before sending: a row
  *   that is `sent` or `failed_permanent` is never sent again, a claimed (`sending`) row is skipped by concurrent jobs;
  * - permanent failures (bad number, bad SMSAPI token, SMTP 5xx, channel not configured) are logged and do not block
- *   the other deliveries;
+ *   the other deliveries; a missing public URL sends nothing and is not retried (`not_configured`) – the worker
+ *   checks the notification settings at start (src/server/notify/config.ts);
  * - a retryable failure (SMSAPI 5xx/429/timeout, SMTP 4xx/connection, unknown errors) leaves its row
  *   `failed_retryable` and makes the job throw, so pg-boss retries – only that delivery. SMS also carry
  *   `idx` + `check_idx`, so SMSAPI rejects a resend of one that went out unnoticed (counted as delivered);
@@ -56,7 +57,9 @@ export type NotifyStatus =
   | "already_notified"
   | "closed"
   | "muted"
-  | "missing";
+  | "missing"
+  /** No public URL for the links: nothing sent, the job does not retry (the sweep re-enqueues every run). */
+  | "not_configured";
 
 export interface NotifyResult {
   status: NotifyStatus;
@@ -215,7 +218,15 @@ export async function notifyAlert(alertId: AlertId, deps: NotifyDeps = {}): Prom
     return { ...result, status: "no_recipients" };
   }
 
-  const base = deps.publicUrl ?? publicUrl();
+  let base: string;
+  try {
+    base = deps.publicUrl ?? publicUrl();
+  } catch (err) {
+    // A configuration error, not a transient one: throwing would make pg-boss retry it for nothing. Health reports
+    // `notify: fail` once the alert waits longer than 15 minutes; the worker refuses to start without it.
+    console.error(`[notify] alert ${alert.id}: ${describe(err)} – nothing sent`);
+    return { ...result, status: "not_configured" };
+  }
   const url = alertUrl(base, alert.id);
   const targets: Target[] = [];
   if (emailTo.length > 0) {

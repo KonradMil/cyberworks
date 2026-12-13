@@ -297,6 +297,26 @@ describe("notifyAlert", () => {
     expect(await notifyAlert(alert.id, { ...deps(), email: broken })).toMatchObject({ status: "failed" });
     expect((await reload(alert.id)).notifiedSeverity).toBeNull();
   });
+
+  it("a missing public URL is a permanent configuration failure: no throw (no retry loop), nothing sent or claimed", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const saved = { public: process.env.WATCHWORKS_PUBLIC_URL, app: process.env.APP_URL };
+    delete process.env.WATCHWORKS_PUBLIC_URL;
+    delete process.env.APP_URL;
+    try {
+      const alert = await createAlert({ severity: "critical" });
+      const { publicUrl: _omit, ...rest } = deps();
+      expect(await notifyAlert(alert.id, rest)).toEqual({ status: "not_configured", emails: 0, sms: 0 });
+      expect(mail.sent).toEqual([]);
+      expect(smsRequests).toEqual([]);
+      expect(await db.select().from(alertDeliveries).where(eq(alertDeliveries.alertId, alert.id))).toEqual([]);
+      expect((await reload(alert.id)).notifiedSeverity).toBeNull();
+      expect(String(error.mock.calls[0]?.[0])).toContain("WATCHWORKS_PUBLIC_URL");
+    } finally {
+      if (saved.public !== undefined) process.env.WATCHWORKS_PUBLIC_URL = saved.public;
+      if (saved.app !== undefined) process.env.APP_URL = saved.app;
+    }
+  });
 });
 
 describe("buildSmsText", () => {
