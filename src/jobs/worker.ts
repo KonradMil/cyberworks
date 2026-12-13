@@ -4,7 +4,8 @@ import { closeDb } from "@/db/client";
 import { notifyAlert } from "@/server/notify/alerts";
 import { sendDigest } from "@/server/notify/digest";
 import { getBoss, stopBoss } from "./boss";
-import { DIGEST_CRON, DIGEST_TZ, NOTIFY_RETRY, RULES_RUN_CRON } from "./definitions";
+import { DIGEST_CRON, DIGEST_TZ, NOTIFY_RETRY, RETENTION_CRON, RETENTION_TZ, RULES_RUN_CRON } from "./definitions";
+import { runRetention } from "./retention-job";
 import { runRulesJob } from "./rules-job";
 import { installShutdown } from "./shutdown";
 
@@ -37,7 +38,17 @@ async function main() {
   });
   await boss.schedule("digest.send", DIGEST_CRON, {}, { tz: DIGEST_TZ, missed: "once", ...NOTIFY_RETRY });
 
-  console.log("[worker] pg-boss started: rules.run every minute, alerts.notify, digest.send at 07:00 Europe/Warsaw");
+  // `retention.run`: 03:30 Warsaw time, one pass at a time (`exclusive`); a failed pass throws and runs again the next
+  // day (every step is idempotent). A 03:30 missed while the worker was down runs once when it comes back.
+  await boss.work("retention.run", { batchSize: 1 }, async () => {
+    const result = await runRetention();
+    console.log(`[worker] retention.run: ${JSON.stringify(result)}`);
+  });
+  await boss.schedule("retention.run", RETENTION_CRON, {}, { tz: RETENTION_TZ, missed: "once" });
+
+  console.log(
+    "[worker] pg-boss started: rules.run every minute, alerts.notify, digest.send at 07:00 and retention.run at 03:30 Europe/Warsaw",
+  );
 }
 
 // Installed before anything starts, so a signal during startup is handled too (see shutdown.ts for the why).
