@@ -19,7 +19,12 @@
  * 6. `attributes_too_large` – UTF-8 byte length of `JSON.stringify(attributes)` exceeds 4096.
  * 7. `invalid_entry` – kind-specific attributes: `http.summary` (strict, see {@link httpSummarySchema}),
  *    `data.export` (`records` integer ≥ 0), `crowdsec.decision` (`scenario` string, `duration` Go duration
- *    string like `"4h"` or integer seconds).
+ *    string like `"4h"` or integer seconds, `origin` string ≤ 32 chars – CrowdSec's decision origin, e.g.
+ *    `"crowdsec"` for local detections, `"CAPI"` / `"lists"` for community blocklists; rules count only local ones).
+ *
+ * Account identity: `actor.key` (HMAC of the normalised e-mail) should be sent on every login event the source can
+ * compute it for – including `auth.login.success`, next to `actor.sub`. Pre-authentication failures carry only the
+ * key, so the key on the success is what links "success after a series of failures" to the same account.
  *
  * Optional fields may be omitted or sent as `null` (same meaning). Omitted `severity` means `info`.
  * The ingest source is taken from the API key, never from the body.
@@ -244,6 +249,7 @@ const dataExportSchema = z.looseObject({ records: count });
 const crowdsecDecisionSchema = z.looseObject({
   scenario: z.string().min(1).max(256),
   duration: z.union([z.string().min(1).max(64), count]),
+  origin: z.string().min(1).max(32),
 });
 
 type Check<T> = { ok: true; value: T } | { ok: false; reason: RejectReason };

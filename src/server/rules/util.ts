@@ -40,8 +40,8 @@ export function percent(part: number, whole: number): string {
   return ((part / whole) * 100).toFixed(1).replace(".", ",");
 }
 
-/** Longest window a rule may be configured with (one week, the ingest age limit). */
-export const MAX_WINDOW_MINUTES = 7 * 24 * 60;
+/** Longest window a rule may be configured with (24 h, ruling R11: bounds what one run loads). */
+export const MAX_WINDOW_MINUTES = 24 * 60;
 
 export const windowMinutesSchema = z.number().int().min(1).max(MAX_WINDOW_MINUTES);
 export const thresholdSchema = z.number().int().min(1);

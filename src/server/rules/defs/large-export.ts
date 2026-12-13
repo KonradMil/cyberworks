@@ -28,6 +28,7 @@ export const largeExport: RuleDef<Params> = {
   defaults: { multiplier: 3, maxRecords: 10_000, lookbackDays: 30, windowMinutes: 10 },
   paramsSchema,
   kinds: ["data.export"],
+  attributeKeys: ["records"],
   windowMinutes: (p) => p.windowMinutes,
   needs: (p) => ({ exportLookbackDays: p.lookbackDays }),
   evaluate({ events, params, history }) {

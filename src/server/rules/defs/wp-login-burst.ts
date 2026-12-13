@@ -28,6 +28,7 @@ export const wpLoginBurst: RuleDef<Params> = {
   defaults: { threshold: 30, windowMinutes: 5 },
   paramsSchema,
   kinds: ["http.suspicious_path"],
+  attributeKeys: ["method"],
   windowMinutes: (p) => p.windowMinutes,
   evaluate({ events, params, settings }) {
     const allowed = compileIpList(settings.allowedIps);

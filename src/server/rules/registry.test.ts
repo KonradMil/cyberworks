@@ -31,6 +31,14 @@ describe("rule registry", () => {
     }
   });
 
+  it("rejects windows over 24 h in every rule that has one (R11)", () => {
+    for (const rule of RULES) {
+      if (!("windowMinutes" in (rule.defaults as object))) continue;
+      expect(rule.paramsSchema.safeParse({ ...rule.defaults, windowMinutes: 1441 }).success, rule.id).toBe(false);
+      expect(rule.paramsSchema.safeParse({ ...rule.defaults, windowMinutes: 1440 }).success, rule.id).toBe(true);
+    }
+  });
+
   it("titles stay ≤ 80 chars with the longest IP, source name and large counts", () => {
     const v = { ip: LONGEST_IP, source: LONGEST_SOURCE, count: 1_000_000, records: 10_000_000, percent: "100,0", country: "PL" };
     for (const def of Object.values(t.rules.defs)) {

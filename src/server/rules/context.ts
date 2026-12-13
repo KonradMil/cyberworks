@@ -23,6 +23,8 @@ export interface WindowData {
   sources: SourceRow[];
   settings: RuleSettingsValues;
   history: HistoryReader;
+  /** Event kinds whose rows were capped at `MAX_ROWS_PER_KIND` this run (flood; counts saturate). */
+  truncated: string[];
 }
 
 const MINUTE_MS = 60_000;

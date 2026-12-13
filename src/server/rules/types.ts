@@ -7,7 +7,26 @@ import type { ZodType } from "zod";
 import type { events, sources, trafficMinutes, trafficTopIps } from "@/db/schema";
 import type { Severity } from "@/server/ingest/contract";
 
-export type EventRow = typeof events.$inferSelect;
+/**
+ * The event columns rules read (loadWindow selects only these). `attributes` holds only the keys some rule declares
+ * in {@link RuleDef.attributeKeys} (others are not loaded).
+ */
+export type EventRow = Pick<
+  typeof events.$inferSelect,
+  | "sourceId"
+  | "id"
+  | "occurredAt"
+  | "receivedAt"
+  | "kind"
+  | "ip"
+  | "country"
+  | "actorSub"
+  | "actorKey"
+  | "actorName"
+  | "actorRole"
+  | "target"
+  | "attributes"
+>;
 export type TrafficMinuteRow = typeof trafficMinutes.$inferSelect;
 export type TrafficTopIpRow = typeof trafficTopIps.$inferSelect;
 export type SourceRow = typeof sources.$inferSelect;
@@ -86,6 +105,9 @@ export interface RuleDef<P> {
   paramsSchema: ZodType<P>;
   /** Event kinds the rule reads (may be empty for traffic/source rules). */
   kinds: readonly string[];
+  /** `attributes` keys the rule reads; only these are loaded. */
+  attributeKeys?: readonly string[];
+  /** Minutes of events (by arrival time) and traffic the rule sees; at most 1440 plus a small load margin. */
   windowMinutes: (p: P) => number;
   needs?: (p: P) => RuleNeeds;
   evaluate(ctx: RuleContext<P>): Finding[];

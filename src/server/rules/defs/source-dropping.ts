@@ -15,6 +15,7 @@ export const sourceDropping: RuleDef<Params> = {
   defaults: { windowMinutes: 10 },
   paramsSchema,
   kinds: ["custom.source.dropped"],
+  attributeKeys: ["dropped"],
   windowMinutes: (p) => p.windowMinutes,
   evaluate({ events, params, sources }) {
     const findings: Finding[] = [];

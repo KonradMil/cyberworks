@@ -60,7 +60,7 @@ describe("loadWindow", () => {
       { kind: "auth.login.success", occurredAt: ago(29 * 60) },
     ]);
     const outside = await insert([
-      { kind: "auth.login.failure", occurredAt: ago(31 * 60) }, // the longest failure window is 30 min
+      { kind: "auth.login.failure", occurredAt: ago(33 * 60) }, // the longest failure window is 30 + 2 min
       { kind: "crowdsec.decision", occurredAt: ago(25 * 3600), ip: "203.0.113.9" },
       { kind: "auth.lockout", occurredAt: ago(10) }, // no rule reads it
       { kind: "auth.login.failure", occurredAt: new Date(NOW.getTime() + 6 * 60_000) },
@@ -97,6 +97,24 @@ describe("loadWindow", () => {
     const finding = evaluateRule(rules.find((r) => r.def.id === "ssh-admin-outside-tunnel")!, window).find((f) => f.groupKey === `ip:${ip}`);
     expect(finding).toMatchObject({ severity: "critical", eventRefs: [{ sourceId, eventId: late!.id }] });
     await db.delete(settings).where(eq(settings.key, "tunnelIps"));
+  });
+
+  it("caps each kind at maxRowsPerKind, keeping the newest by arrival, and reports the kind (R11)", async () => {
+    // Fresh instant: only this test's rows of these kinds arrive in its windows.
+    const now = new Date(NOW.getTime() + 3 * DAY * 1000 + randomInt(0, 1_000_000) * 1000);
+    const at = (s: number) => new Date(now.getTime() - s * 1000);
+    const sub = uniq("sub");
+    const flood = await insert(Array.from({ length: 8 }, (_, i) => ({ actorSub: sub, occurredAt: at(10 + i), receivedAt: at(10 + i) })));
+    await insert([{ kind: "data.export", actorSub: sub, attributes: { records: 7, format: "csv" }, occurredAt: at(5), receivedAt: at(5) }]);
+    const rules = await effectiveRules(now);
+    const window = await loadWindow(rules, now, { maxRowsPerKind: 5 });
+    expect(window.truncated).toEqual(["auth.login.failure"]);
+    const failures = window.events.filter((e) => e.kind === "auth.login.failure");
+    expect(failures.map((e) => e.id)).toEqual(flood.slice(0, 5).map((e) => e.id));
+    // Only the attribute keys rules declare are loaded.
+    expect(window.events.find((e) => e.kind === "data.export")?.attributes).toEqual({ records: 7 });
+    expect(failures[0]!.attributes).toEqual({});
+    expect((await loadWindow(rules, now)).truncated).toEqual([]);
   });
 
   it("countryFirstSeen: first login from a country in 90 days, with an earlier baseline", async () => {

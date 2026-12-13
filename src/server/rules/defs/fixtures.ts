@@ -21,11 +21,8 @@ export function ev(overrides: Partial<EventRow> = {}): EventRow {
     occurredAt,
     receivedAt: occurredAt,
     kind: "auth.login.failure",
-    severity: "info",
     ip: "203.0.113.7",
     country: null,
-    asn: null,
-    userAgent: null,
     actorSub: null,
     actorKey: null,
     actorName: null,
@@ -105,6 +102,7 @@ export function run<P>(
     sources: data.sources ?? [source(), source({ id: SOURCE_B, name: "bookworks" })],
     settings: { tunnelIps: [], allowedIps: [], ...data.settings },
     history: data.history ?? noHistory,
+    truncated: data.truncated ?? [],
   };
   const effective = { def, params: def.paramsSchema.parse({ ...def.defaults, ...params }) };
   return def.evaluate(contextFor(effective, window));

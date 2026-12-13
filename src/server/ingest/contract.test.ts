@@ -131,7 +131,7 @@ describe("parseBatch – a valid mixed batch", () => {
         }),
         ev({ kind: "http.summary", ip: "2001:DB8::1", attributes: httpSummary() }),
         ev({ kind: "data.export", attributes: { records: 1200, format: "csv" } }),
-        ev({ kind: "crowdsec.decision", ip: "198.51.100.4", attributes: { scenario: "ssh-bf", duration: "4h" } }),
+        ev({ kind: "crowdsec.decision", ip: "198.51.100.4", attributes: { scenario: "ssh-bf", duration: "4h", origin: "crowdsec" } }),
         ev({ kind: "ssh.login.failure", actor: { name: "root", key: "A".repeat(64) } }),
         ev({ kind: "custom.backup.done" }),
       ],
@@ -202,7 +202,7 @@ describe("parseBatch – a valid mixed batch", () => {
           : kind === "data.export"
             ? { records: 1 }
             : kind === "crowdsec.decision"
-              ? { scenario: "x", duration: 60 }
+              ? { scenario: "x", duration: 60, origin: "crowdsec" }
               : {};
       expect(acceptOne(ev({ kind, attributes })).kind).toBe(kind);
     }
@@ -245,8 +245,10 @@ describe("parseBatch – per-event rejections", () => {
       ["overlong userAgent", ev({ userAgent: "u".repeat(1025) })],
       ["data.export without records", ev({ kind: "data.export", attributes: { format: "csv" } })],
       ["data.export with fractional records", ev({ kind: "data.export", attributes: { records: 1.5 } })],
-      ["crowdsec.decision without scenario", ev({ kind: "crowdsec.decision", attributes: { duration: "4h" } })],
-      ["crowdsec.decision without duration", ev({ kind: "crowdsec.decision", attributes: { scenario: "x" } })],
+      ["crowdsec.decision without scenario", ev({ kind: "crowdsec.decision", attributes: { duration: "4h", origin: "crowdsec" } })],
+      ["crowdsec.decision without duration", ev({ kind: "crowdsec.decision", attributes: { scenario: "x", origin: "crowdsec" } })],
+      ["crowdsec.decision without origin", ev({ kind: "crowdsec.decision", attributes: { scenario: "x", duration: "4h" } })],
+      ["crowdsec.decision with overlong origin", ev({ kind: "crowdsec.decision", attributes: { scenario: "x", duration: "4h", origin: "o".repeat(33) } })],
       ["http.summary missing status", ev({ kind: "http.summary", attributes: httpSummary({ status: undefined }) })],
       ["http.summary extra field", ev({ kind: "http.summary", attributes: httpSummary({ body: "x" }) })],
       [

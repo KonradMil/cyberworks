@@ -1,8 +1,12 @@
 /**
- * Loads everything one evaluation run needs, with a bounded number of queries: one events query per window length
- * (each kind is read once, over the longest window any enabled rule wants for it), one per traffic table, sources,
- * settings, and one query per history look-up type. Rules then run synchronously over the result
- * (context.ts → `evaluateRule`).
+ * Loads everything one evaluation run needs, with a bounded number of queries and rows: one events query per kind
+ * (over the longest window any enabled rule wants for it), one per traffic table, sources, settings, and one query
+ * per history look-up type. Rules then run synchronously over the result (context.ts → `evaluateRule`).
+ *
+ * Bounds (ruling R11): only the columns rules read are selected, `attributes` reduced to the keys rules declare
+ * (`RuleDef.attributeKeys`); per kind at most {@link MAX_ROWS_PER_KIND} rows, the most recent by arrival – when a
+ * flood exceeds it, the kind is listed in `WindowData.truncated` and logged, and counts saturate at the cap (still
+ * far above every threshold); windows are at most 24 h (+ a small load margin).
  *
  * Arrival-time semantics (ruling R9): rule windows select events by `receivedAt`, not `occurredAt`. Sources and the
  * server agent buffer while offline, so an event that happened hours ago but arrived a minute ago is still evaluated
@@ -10,7 +14,7 @@
  * burst flushed at once counts as arriving together. History look-ups (country baseline, export median) look back
  * by `occurredAt`; the export median excludes events that arrived in the window.
  */
-import { and, eq, gte, inArray, isNotNull, lt, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, lt, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, type DbOrTx } from "@/db/client";
 import { events, settings, sources, trafficMinutes, trafficTopIps } from "@/db/schema";
@@ -21,6 +25,8 @@ import type { AnyEffectiveRule } from "./registry";
 import type { EventRow, HistoryReader, RuleSettingsValues } from "./types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Most rows of one event kind loaded per run (ruling R11). */
+export const MAX_ROWS_PER_KIND = 20_000;
 const ipListSchema = z.array(z.string());
 
 /** Reads `tunnelIps` / `allowedIps`; a missing or malformed value counts as an empty list (and is logged). */
@@ -42,12 +48,32 @@ export async function loadRuleSettings(database: DbOrTx = db): Promise<RuleSetti
   return { tunnelIps: read("tunnelIps"), allowedIps: read("allowedIps") };
 }
 
-export async function loadWindow(rules: readonly AnyEffectiveRule[], now: Date, database: DbOrTx = db): Promise<WindowData> {
+/** `attributes` reduced to `keys` (absent keys dropped); `'{}'` when no rule reads attributes. */
+function attributesSubset(keys: readonly string[]) {
+  if (keys.length === 0) return sql<Record<string, unknown>>`'{}'::jsonb`.mapWith(events.attributes);
+  const pairs = keys.map((k) => sql`${k}::text, ${events.attributes}->${k}::text`);
+  return sql<Record<string, unknown>>`jsonb_strip_nulls(jsonb_build_object(${sql.join(pairs, sql`, `)}))`.mapWith(
+    events.attributes,
+  );
+}
+
+export interface LoadWindowOptions {
+  database?: DbOrTx;
+  /** Defaults to {@link MAX_ROWS_PER_KIND}; tests pass a small number. */
+  maxRowsPerKind?: number;
+}
+
+export async function loadWindow(
+  rules: readonly AnyEffectiveRule[],
+  now: Date,
+  { database = db, maxRowsPerKind = MAX_ROWS_PER_KIND }: LoadWindowOptions = {},
+): Promise<WindowData> {
   // Upper bound for history look-ups by occurredAt (sources may run slightly ahead).
   const until = new Date(now.getTime() + MAX_EVENT_FUTURE_MS);
 
-  // Events: longest window per kind, then one query per distinct window length.
+  // Events: longest window per kind, one capped query per kind.
   const kindMinutes = new Map<string, number>();
+  const attributeKeys = new Set<string>();
   let trafficMinutesNeeded = 0;
   let topIpMinutesNeeded = 0;
   let countryLookbackDays = 0;
@@ -57,6 +83,7 @@ export async function loadWindow(rules: readonly AnyEffectiveRule[], now: Date, 
   for (const { def, params } of rules) {
     const minutes = def.windowMinutes(params);
     for (const kind of def.kinds) kindMinutes.set(kind, Math.max(kindMinutes.get(kind) ?? 0, minutes));
+    for (const key of def.attributeKeys ?? []) attributeKeys.add(key);
     const needs = def.needs?.(params) ?? {};
     if (needs.traffic) trafficMinutesNeeded = Math.max(trafficMinutesNeeded, minutes);
     if (needs.topIps) topIpMinutesNeeded = Math.max(topIpMinutesNeeded, minutes);
@@ -69,15 +96,35 @@ export async function loadWindow(rules: readonly AnyEffectiveRule[], now: Date, 
       exportWindowMinutes = Math.max(exportWindowMinutes, minutes);
     }
   }
-  const kindsByMinutes = new Map<number, string[]>();
-  for (const [kind, minutes] of kindMinutes) kindsByMinutes.set(minutes, [...(kindsByMinutes.get(minutes) ?? []), kind]);
-
+  const columns = {
+    sourceId: events.sourceId,
+    id: events.id,
+    occurredAt: events.occurredAt,
+    receivedAt: events.receivedAt,
+    kind: events.kind,
+    ip: events.ip,
+    country: events.country,
+    actorSub: events.actorSub,
+    actorKey: events.actorKey,
+    actorName: events.actorName,
+    actorRole: events.actorRole,
+    target: events.target,
+    attributes: attributesSubset([...attributeKeys].sort()),
+  };
   const eventRows: EventRow[] = [];
-  for (const [minutes, kinds] of kindsByMinutes) {
+  const truncated: string[] = [];
+  for (const [kind, minutes] of kindMinutes) {
     const rows = await database
-      .select()
+      .select(columns)
       .from(events)
-      .where(and(inArray(events.kind, kinds), gte(events.receivedAt, eventWindowStart(now, minutes)), lte(events.receivedAt, now)));
+      .where(and(eq(events.kind, kind), gte(events.receivedAt, eventWindowStart(now, minutes)), lte(events.receivedAt, now)))
+      .orderBy(desc(events.receivedAt))
+      .limit(maxRowsPerKind + 1);
+    if (rows.length > maxRowsPerKind) {
+      rows.length = maxRowsPerKind;
+      truncated.push(kind);
+      console.warn(`[rules] ${kind}: more than ${maxRowsPerKind} events in ${minutes} min – evaluating the newest ${maxRowsPerKind}`);
+    }
     eventRows.push(...rows);
   }
 
@@ -104,7 +151,7 @@ export async function loadWindow(rules: readonly AnyEffectiveRule[], now: Date, 
     exportMedian: await loadExportMedians(database, eventRows, now, exportLookbackDays, exportWindowMinutes),
   };
 
-  return { now, events: eventRows, traffic, topIps, sources: sourceRows, settings: ruleSettingsValues, history };
+  return { now, events: eventRows, traffic, topIps, sources: sourceRows, settings: ruleSettingsValues, history, truncated };
 }
 
 /**
