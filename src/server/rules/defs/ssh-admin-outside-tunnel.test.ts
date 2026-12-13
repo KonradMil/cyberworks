@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ev, expectWellFormed, run } from "./fixtures";
+import { ago, ev, expectWellFormed, run } from "./fixtures";
 import { sshAdminOutsideTunnel as rule } from "./ssh-admin-outside-tunnel";
 
 const login = (ip: string | null) => ev({ kind: "ssh.login.success", ip, actorName: "konrad" });
@@ -25,5 +25,12 @@ describe("ssh-admin-outside-tunnel", () => {
   it("allowed IP is ignored; SFTP logins are not admin SSH", () => {
     expect(run(rule, { events: [login("203.0.113.7")], settings: { ...tunnel, allowedIps: ["203.0.113.7"] } })).toEqual([]);
     expect(run(rule, { events: [ev({ kind: "ssh.sftp.login.success", ip: "203.0.113.7" })], settings: tunnel })).toEqual([]);
+  });
+
+  it("a buffered login (occurred 3 h ago, arrived 1 min ago) still fires – windows use arrival time (R9)", () => {
+    const late = ev({ kind: "ssh.login.success", ip: "203.0.113.7", actorName: "konrad", occurredAt: ago(3 * 3600), receivedAt: ago(60) });
+    const findings = run(rule, { events: [late], settings: tunnel });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ groupKey: "ip:203.0.113.7", severity: "critical" });
   });
 });

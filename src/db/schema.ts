@@ -105,6 +105,8 @@ export const events = pgTable(
     index("events_source_id_occurred_at_idx").on(t.sourceId, t.occurredAt),
     // Retention deletes by age and the unfiltered newest-first list.
     index("events_occurred_at_idx").on(t.occurredAt),
+    // Rule windows select by arrival time (ruling R9: buffered events must still be evaluated).
+    index("events_received_at_idx").on(t.receivedAt),
   ],
 );
 

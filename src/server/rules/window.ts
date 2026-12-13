@@ -3,12 +3,18 @@
  * (each kind is read once, over the longest window any enabled rule wants for it), one per traffic table, sources,
  * settings, and one query per history look-up type. Rules then run synchronously over the result
  * (context.ts → `evaluateRule`).
+ *
+ * Arrival-time semantics (ruling R9): rule windows select events by `receivedAt`, not `occurredAt`. Sources and the
+ * server agent buffer while offline, so an event that happened hours ago but arrived a minute ago is still evaluated
+ * (e.g. an SSH login outside the tunnel). Thresholds count events that *arrived* in the window, so a buffered
+ * burst flushed at once counts as arriving together. History look-ups (country baseline, export median) look back
+ * by `occurredAt`; the export median excludes events that arrived in the window.
  */
 import { and, eq, gte, inArray, isNotNull, lt, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, type DbOrTx } from "@/db/client";
 import { events, settings, sources, trafficMinutes, trafficTopIps } from "@/db/schema";
-import { MAX_EVENT_FUTURE_MS } from "@/server/ingest/contract";
+import { MAX_EVENT_AGE_MS, MAX_EVENT_FUTURE_MS } from "@/server/ingest/contract";
 import { eventWindowStart, trafficWindowStart, type WindowData } from "./context";
 import { accountOf } from "./keys";
 import type { AnyEffectiveRule } from "./registry";
@@ -37,6 +43,7 @@ export async function loadRuleSettings(database: DbOrTx = db): Promise<RuleSetti
 }
 
 export async function loadWindow(rules: readonly AnyEffectiveRule[], now: Date, database: DbOrTx = db): Promise<WindowData> {
+  // Upper bound for history look-ups by occurredAt (sources may run slightly ahead).
   const until = new Date(now.getTime() + MAX_EVENT_FUTURE_MS);
 
   // Events: longest window per kind, then one query per distinct window length.
@@ -70,7 +77,7 @@ export async function loadWindow(rules: readonly AnyEffectiveRule[], now: Date, 
     const rows = await database
       .select()
       .from(events)
-      .where(and(inArray(events.kind, kinds), gte(events.occurredAt, eventWindowStart(now, minutes)), lte(events.occurredAt, until)));
+      .where(and(inArray(events.kind, kinds), gte(events.receivedAt, eventWindowStart(now, minutes)), lte(events.receivedAt, now)));
     eventRows.push(...rows);
   }
 
@@ -118,7 +125,8 @@ async function loadCountryHistory(
     ...new Set(windowEvents.filter((e) => e.kind === "auth.login.success" && e.actorSub && e.country).map((e) => e.actorSub!)),
   ];
   if (subs.length === 0) return () => false;
-  const since = new Date(eventWindowStart(now, windowMinutes).getTime() - lookbackDays * DAY_MS);
+  // Window events may have occurred up to MAX_EVENT_AGE_MS before they arrived; look back from the oldest possible.
+  const since = new Date(eventWindowStart(now, windowMinutes).getTime() - MAX_EVENT_AGE_MS - lookbackDays * DAY_MS);
   const country = sql<string>`upper(${events.country})`;
   const rows = await database
     .select({ actorSub: events.actorSub, country, first: sql<Date>`min(${events.occurredAt})`.mapWith(events.occurredAt) })
@@ -151,7 +159,10 @@ async function loadCountryHistory(
   };
 }
 
-/** Median exported `records` per account over `[now − lookback, window start)` – one grouped query. */
+/**
+ * Median exported `records` per account: exports that occurred in `[now − lookback, …]` and arrived before the
+ * window (so the exports being judged are not part of their own baseline) – one grouped query.
+ */
 async function loadExportMedians(
   database: DbOrTx,
   windowEvents: readonly EventRow[],
@@ -177,7 +188,7 @@ async function loadExportMedians(
         inArray(actor, actors),
         sql`jsonb_typeof(${events.attributes}->'records') = 'number'`,
         gte(events.occurredAt, new Date(now.getTime() - lookbackDays * DAY_MS)),
-        lt(events.occurredAt, eventWindowStart(now, windowMinutes)),
+        lt(events.receivedAt, eventWindowStart(now, windowMinutes)),
       ),
     )
     .groupBy(actor);

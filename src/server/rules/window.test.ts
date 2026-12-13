@@ -28,6 +28,8 @@ async function insert(rows: Partial<typeof events.$inferInsert>[]) {
     kind: "auth.login.failure",
     severity: "info" as const,
     ...r,
+    // Arrived without delay unless the test says otherwise.
+    receivedAt: r.receivedAt ?? r.occurredAt ?? ago(30),
   }));
   await db.insert(events).values(values);
   return values;
@@ -79,6 +81,22 @@ describe("loadWindow", () => {
     const finding = evaluateRule(rule, window).find((f) => f.groupKey === `account:${sub}`);
     expect(finding).toMatchObject({ eventCount: 10, sourceIds: [sourceId] });
     expect(new Set(finding!.eventRefs.map((r) => r.eventId))).toEqual(new Set(rows.map((r) => r.id)));
+  });
+
+  it("selects by arrival time: a buffered outside-tunnel SSH login (occurred 3 h ago, arrived 1 min ago) fires (R9)", async () => {
+    await db.delete(settings).where(inArray(settings.key, ["tunnelIps", "allowedIps"]));
+    await db.insert(settings).values({ key: "tunnelIps", value: ["10.8.0.1"] });
+    const ip = `2001:db8::${randomInt(0x1000, 0x10000).toString(16)}:1`;
+    const [late] = await insert([{ kind: "ssh.login.success", ip, actorName: "root", occurredAt: ago(3 * 3600), receivedAt: ago(60) }]);
+    const [stale] = await insert([{ kind: "auth.login.failure", occurredAt: ago(60), receivedAt: ago(40 * 60) }]);
+    const rules = await effectiveRules(NOW);
+    const window = await loadWindow(rules, NOW);
+    const ids = new Set(window.events.map((e) => e.id));
+    expect(ids.has(late!.id)).toBe(true);
+    expect(ids.has(stale!.id)).toBe(false); // arrived before every failure window
+    const finding = evaluateRule(rules.find((r) => r.def.id === "ssh-admin-outside-tunnel")!, window).find((f) => f.groupKey === `ip:${ip}`);
+    expect(finding).toMatchObject({ severity: "critical", eventRefs: [{ sourceId, eventId: late!.id }] });
+    await db.delete(settings).where(eq(settings.key, "tunnelIps"));
   });
 
   it("countryFirstSeen: first login from a country in 90 days, with an earlier baseline", async () => {

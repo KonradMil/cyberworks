@@ -56,7 +56,7 @@ export interface RuleSettingsValues {
 export interface RuleContext<P> {
   now: Date;
   params: P;
-  /** Events of the rule's `kinds` in the rule's window, oldest first. */
+  /** Events of the rule's `kinds` that arrived (`receivedAt`) in the rule's window, sorted by `occurredAt`. */
   events: EventRow[];
   /** Per-minute traffic rows in the rule's window (only for rules with `needs.traffic`). */
   traffic: TrafficMinuteRow[];

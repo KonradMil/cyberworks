@@ -12,12 +12,14 @@ export function ago(secondsAgo: number, now = NOW): Date {
   return new Date(now.getTime() - secondsAgo * 1000);
 }
 
+/** An event; `receivedAt` defaults to its `occurredAt` (arrived without delay). */
 export function ev(overrides: Partial<EventRow> = {}): EventRow {
+  const occurredAt = overrides.occurredAt ?? ago(30);
   return {
     sourceId: SOURCE_A,
     id: randomUUID(),
-    occurredAt: ago(30),
-    receivedAt: NOW,
+    occurredAt,
+    receivedAt: occurredAt,
     kind: "auth.login.failure",
     severity: "info",
     ip: "203.0.113.7",

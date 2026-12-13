@@ -44,4 +44,11 @@ describe("login-failures-account", () => {
   it("threshold can be overridden", () => {
     expect(run(rule, { events: evs(3, { actorSub: "sub-1" }) }, { threshold: 3 })).toHaveLength(1);
   });
+
+  it("counts by arrival time: old occurredAt but receivedAt in the window counts; arrived earlier does not (R9)", () => {
+    const buffered = evs(10, { actorSub: "sub-1" }, 2 * 3600).map((e) => ({ ...e, receivedAt: ago(60) }));
+    expect(run(rule, { events: buffered })[0]).toMatchObject({ groupKey: "account:sub-1", eventCount: 10 });
+    const arrivedEarlier = evs(10, { actorSub: "sub-1" }).map((e) => ({ ...e, receivedAt: ago(11 * 60) }));
+    expect(run(rule, { events: arrivedEarlier })).toEqual([]);
+  });
 });

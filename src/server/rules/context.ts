@@ -27,7 +27,7 @@ export interface WindowData {
 
 const MINUTE_MS = 60_000;
 
-/** Start of an event window: `now − minutes`. */
+/** Start of an event window: `now − minutes`, compared with `receivedAt` (arrival time, see window.ts). */
 export function eventWindowStart(now: Date, minutes: number): Date {
   return new Date(now.getTime() - minutes * MINUTE_MS);
 }
@@ -55,7 +55,7 @@ export function contextFor<P>(rule: EffectiveRule<P>, data: WindowData): RuleCon
       kinds.size === 0
         ? []
         : data.events
-            .filter((e) => kinds.has(e.kind) && e.occurredAt.getTime() >= eventsFrom)
+            .filter((e) => kinds.has(e.kind) && e.receivedAt.getTime() >= eventsFrom && e.receivedAt <= data.now)
             .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime()),
     traffic: needs.traffic ? data.traffic.filter((r) => r.minute.getTime() >= trafficFrom) : [],
     topIps: needs.topIps ? data.topIps.filter((r) => r.minute.getTime() >= trafficFrom) : [],
