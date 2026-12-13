@@ -198,7 +198,9 @@ Uwagi:
   da alarm krytyczny.
 - **`custom.<nazwa>`**: wzorzec `^custom\.[a-z][a-z0-9_.]{0,62}$` (małe litery, cyfry, `_`, `.`). Inny rodzaj spoza
   tabeli → `unknown_kind`. Przestrzeń `custom.source.*` jest **zarezerwowana dla centrali** (`custom.source.dropped`
-  z heartbeatu) – takie zdarzenie wysłane przez źródło jest odrzucane (`reserved_kind`).
+  z heartbeatu) – takie zdarzenie wysłane przez źródło jest odrzucane (`reserved_kind`). Zdarzenia
+  `custom.serverworks.*` z wagą `warning` lub `critical` otwierają alarm (reguła „Błąd zgłoszony przez ServerWorks”,
+  grupowanie po rodzaju i `target`, waga alarmu = waga zdarzenia); `waga` jest tu więc decyzją ServerWorks.
 - `panel.login` i `panel.setting.changed` zapisuje centrala jako własne źródło `cyberworks` (bez klucza); wysłane
   przez źródło zewnętrzne są odrzucane (`reserved_kind`). Tak samo każdy inny rodzaj `panel.*`.
 

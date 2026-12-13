@@ -118,6 +118,15 @@ export const rules = {
         `CrowdSec zablokował adres ${v.ip} na wielu serwerach (liczba: ${v.count}, próg: ${v.threshold}) ` +
         `w ciągu ostatnich ${v.hours} godz., co oznacza atak na całą infrastrukturę, a nie na jedną usługę.`,
     },
+    "serverworks-reported": {
+      name: "Błąd zgłoszony przez ServerWorks",
+      title: (v: { event: string; target: string }) => `ServerWorks: ${v.event} (${v.target})`,
+      reason: (v: { event: string; target: string; severity: string; count: number; minutes: number }) =>
+        `ServerWorks zgłosił zdarzenie ${v.event} dla ${v.target} z wagą „${v.severity}” (zgłoszeń w ciągu ` +
+        `ostatnich ${v.minutes} min: ${v.count}), czyli operacja na serwerach się nie udała albo coś przestało ` +
+        `działać – szczegóły są w historii ServerWorks.`,
+      noTarget: "nieznany cel",
+    },
   },
   panel: {
     title: "Reguły",

@@ -8,7 +8,7 @@ import { uniq } from "@/test/db";
 import { evaluateRule } from "./context";
 import { effectiveRules, getRule, resolveParams } from "./registry";
 import type { EventRow } from "./types";
-import { loadRuleSettings, loadWindow } from "./window";
+import { loadRuleSettings, loadWindow, prefixPattern } from "./window";
 
 // A fixed instant far from other tests' data (they use the real clock).
 const NOW = new Date("2027-02-10T12:00:30Z");
@@ -117,6 +117,45 @@ describe("loadWindow", () => {
     expect((await loadWindow(rules, now)).truncated).toEqual([]);
   });
 
+  it("loads kind prefixes (custom.serverworks.*) with severity, each event once, and reports a capped prefix", async () => {
+    const now = new Date(NOW.getTime() + 5 * DAY * 1000 + randomInt(0, 1_000_000) * 1000);
+    const at = (s: number) => new Date(now.getTime() - s * 1000);
+    const target = uniq("app");
+    const [failed, down] = await insert([
+      { kind: "custom.serverworks.deploy.failed", severity: "warning", target, occurredAt: at(20) },
+      { kind: "custom.serverworks.deploy.site_down", severity: "critical", target, occurredAt: at(10) },
+    ]);
+    const [other, old] = await insert([
+      { kind: "custom.serverworksx.deploy.failed", severity: "critical", target, occurredAt: at(10) },
+      { kind: "custom.serverworks.deploy.failed", severity: "critical", target, occurredAt: at(11 * 60) },
+    ]);
+    const rules = await effectiveRules(now);
+    const window = await loadWindow(rules, now);
+    const mine = window.events.filter((e) => e.target === target);
+    expect(mine.map((e) => e.id).sort()).toEqual([failed!.id, down!.id].sort());
+    expect(mine.find((e) => e.id === down!.id)?.severity).toBe("critical");
+    expect(mine.some((e) => e.id === other!.id || e.id === old!.id)).toBe(false);
+    const findings = evaluateRule(rules.find((r) => r.def.id === "serverworks-reported")!, window).filter((f) =>
+      f.groupKey.endsWith(`|target:${target}`),
+    );
+    expect(findings.map((f) => [f.groupKey, f.severity]).sort()).toEqual([
+      [`kind:custom.serverworks.deploy.failed|target:${target}`, "warning"],
+      [`kind:custom.serverworks.deploy.site_down|target:${target}`, "critical"],
+    ]);
+
+    // An exact kind that also matches the prefix is loaded once; a flood over the cap names the prefix.
+    const both = [...rules, { def: { ...rules[0]!.def, id: "exact", kinds: ["custom.serverworks.deploy.failed"] }, params: rules[0]!.params }];
+    const twice = await loadWindow(both, now);
+    expect(twice.events.filter((e) => e.id === failed!.id)).toHaveLength(1);
+    await insert(Array.from({ length: 6 }, (_, i) => ({ kind: "custom.serverworks.operation.failed", occurredAt: at(30 + i) })));
+    expect((await loadWindow(rules, now, { maxRowsPerKind: 5 })).truncated).toContain("custom.serverworks.*");
+  });
+
+  it("prefixPattern escapes LIKE wildcards", () => {
+    expect(prefixPattern("custom.serverworks.")).toBe("custom.serverworks.%");
+    expect(prefixPattern("a_b%c\\")).toBe("a\\_b\\%c\\\\%");
+  });
+
   it("countryFirstSeen: first login from a country in 90 days, with an earlier baseline", async () => {
     const known = uniq("sub");
     const fresh = uniq("sub");
@@ -204,7 +243,7 @@ describe("effectiveRules", () => {
     expect(byId.get("login-failures-account")).toEqual({ threshold: 3, windowMinutes: 10 });
     expect(byId.has("trap-paths")).toBe(false);
     expect(byId.get("login-failures-ip")).toEqual(getRule("login-failures-ip")!.defaults);
-    expect(rules).toHaveLength(14);
+    expect(rules).toHaveLength(15);
     await db.delete(ruleSettings).where(eq(ruleSettings.ruleId, "trap-paths"));
   });
 

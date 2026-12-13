@@ -6,7 +6,7 @@ const LONGEST_IP = "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff";
 const LONGEST_SOURCE = "x".repeat(39) + "…";
 
 describe("rule registry", () => {
-  it("has the 15 starter rules (spec §8) with unique ids and valid defaults", () => {
+  it("has the 15 starter rules (spec §8) and serverworks-reported (§7b) with unique ids and valid defaults", () => {
     expect(RULE_IDS).toEqual([
       "login-failures-account",
       "login-failures-ip",
@@ -23,6 +23,7 @@ describe("rule registry", () => {
       "source-silent",
       "source-dropping",
       "crowdsec-multi-server",
+      "serverworks-reported",
     ]);
     for (const rule of RULES) {
       expect(rule.paramsSchema.parse(rule.defaults)).toEqual(rule.defaults);

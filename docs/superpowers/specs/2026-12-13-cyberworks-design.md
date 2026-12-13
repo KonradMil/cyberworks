@@ -200,7 +200,9 @@ W Polsce adresy są zmienne nawet w biurze, więc lista „znanych adresów” n
   działającej zaporze nie powinno się zdarzyć nigdy, więc nie daje fałszywych alarmów. Ustawienie `tunnelIps` w
   panelu CyberWorks = adres serwera pośredniczącego.
 - Serwer pośredniczący sam jest źródłem (agent + CrowdSec): logowania SSH per konto idą jako `ssh.login.*`, a
-  polecenia ServerWorks jako zdarzenia `custom.serverworks.*`.
+  polecenia ServerWorks jako zdarzenia `custom.serverworks.*`. Reguła „Błąd zgłoszony przez ServerWorks”
+  (`serverworks-reported`): każde takie zdarzenie z wagą ostrzeżenie/krytyczny otwiera alarm grupowany po (rodzaj,
+  cel), z wagą zdarzenia.
 - Zmiana zapory na serwerach wymaga przejścia: najpierw serwer pośredniczący działa i każdy go używa, potem
   zamykamy SSH dla reszty świata (z drogą awaryjną przez konsolę dostawcy serwera).
 

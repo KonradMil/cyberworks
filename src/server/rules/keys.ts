@@ -28,6 +28,11 @@ export function accountOf(event: { actorSub: string | null; actorKey: string | n
   return event.actorSub ?? event.actorKey ?? null;
 }
 
+/** `kind:<event kind>|target:<target>` (serverworks-reported); `kind:<event kind>` when the event has no target. */
+export function kindTargetKey(kind: string, target: string | null): string {
+  return target == null ? kindKey(kind) : `${kindKey(kind)}|target:${target}`;
+}
+
 /** `kind:<event kind>` (internal `engine-truncated` findings of the rules job). */
 export function kindKey(kind: string): string {
   return `kind:${kind}`;

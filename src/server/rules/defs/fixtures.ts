@@ -21,6 +21,7 @@ export function ev(overrides: Partial<EventRow> = {}): EventRow {
     occurredAt,
     receivedAt: occurredAt,
     kind: "auth.login.failure",
+    severity: "info",
     ip: "203.0.113.7",
     country: null,
     actorSub: null,

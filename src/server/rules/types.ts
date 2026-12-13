@@ -18,6 +18,7 @@ export type EventRow = Pick<
   | "occurredAt"
   | "receivedAt"
   | "kind"
+  | "severity"
   | "ip"
   | "country"
   | "actorSub"
@@ -105,6 +106,11 @@ export interface RuleDef<P> {
   paramsSchema: ZodType<P>;
   /** Event kinds the rule reads (may be empty for traffic/source rules). */
   kinds: readonly string[];
+  /**
+   * Kind prefixes the rule reads besides {@link kinds} – every kind starting with one, e.g. `custom.serverworks.`
+   * for a source's whole custom namespace. Loaded and capped per prefix like a kind (window.ts).
+   */
+  kindPrefixes?: readonly string[];
   /** `attributes` keys the rule reads; only these are loaded. */
   attributeKeys?: readonly string[];
   /** Minutes of events (by arrival time) and traffic the rule sees; at most 1440 plus a small load margin. */

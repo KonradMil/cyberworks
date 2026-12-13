@@ -23,7 +23,10 @@ export interface WindowData {
   sources: SourceRow[];
   settings: RuleSettingsValues;
   history: HistoryReader;
-  /** Event kinds whose rows were capped at `MAX_ROWS_PER_KIND` this run (flood; counts saturate). */
+  /**
+   * Event kinds (and `<prefix>*` for kind prefixes) whose rows were capped at `MAX_ROWS_PER_KIND` this run (flood;
+   * counts saturate).
+   */
   truncated: string[];
 }
 
@@ -48,16 +51,18 @@ export function contextFor<P>(rule: EffectiveRule<P>, data: WindowData): RuleCon
   const minutes = def.windowMinutes(params);
   const needs = def.needs?.(params) ?? {};
   const kinds = new Set(def.kinds);
+  const prefixes = def.kindPrefixes ?? [];
+  const wanted = (kind: string) => kinds.has(kind) || prefixes.some((p) => kind.startsWith(p));
   const eventsFrom = eventWindowStart(data.now, minutes).getTime();
   const trafficFrom = trafficWindowStart(data.now, minutes).getTime();
   return {
     now: data.now,
     params,
     events:
-      kinds.size === 0
+      kinds.size === 0 && prefixes.length === 0
         ? []
         : data.events
-            .filter((e) => kinds.has(e.kind) && e.receivedAt.getTime() >= eventsFrom && e.receivedAt <= data.now)
+            .filter((e) => wanted(e.kind) && e.receivedAt.getTime() >= eventsFrom && e.receivedAt <= data.now)
             .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime()),
     traffic: needs.traffic ? data.traffic.filter((r) => r.minute.getTime() >= trafficFrom) : [],
     topIps: needs.topIps ? data.topIps.filter((r) => r.minute.getTime() >= trafficFrom) : [],

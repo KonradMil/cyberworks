@@ -14,6 +14,7 @@ import { largeExport } from "./defs/large-export";
 import { loginFailuresAccount } from "./defs/login-failures-account";
 import { loginFailuresIp } from "./defs/login-failures-ip";
 import { loginSuccessAfterFailures } from "./defs/login-success-after-failures";
+import { serverworksReported } from "./defs/serverworks-reported";
 import { sourceDropping } from "./defs/source-dropping";
 import { sourceSilent } from "./defs/source-silent";
 import { sshAdminOutsideTunnel } from "./defs/ssh-admin-outside-tunnel";
@@ -26,7 +27,7 @@ import type { EffectiveRule, RuleDef } from "./types";
 export type AnyRuleDef = RuleDef<any>;
 export type AnyEffectiveRule = EffectiveRule<any>;
 
-/** Spec §8 order (also the panel's order). */
+/** Spec §8 order (also the panel's order); `serverworks-reported` is spec §7b. */
 export const RULES: readonly AnyRuleDef[] = [
   loginFailuresAccount,
   loginFailuresIp,
@@ -43,6 +44,7 @@ export const RULES: readonly AnyRuleDef[] = [
   sourceSilent,
   sourceDropping,
   crowdsecMultiServer,
+  serverworksReported,
 ];
 
 export const RULE_IDS: readonly string[] = RULES.map((r) => r.id);

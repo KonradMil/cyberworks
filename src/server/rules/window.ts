@@ -1,7 +1,7 @@
 /**
  * Loads everything one evaluation run needs, with a bounded number of queries and rows: one events query per kind
- * (over the longest window any enabled rule wants for it), one per traffic table, sources, settings, and one query
- * per history look-up type. Rules then run synchronously over the result (context.ts → `evaluateRule`).
+ * and per kind prefix (`RuleDef.kindPrefixes`, over the longest window any enabled rule wants for it), one per traffic
+ * table, sources, settings, and one query per history look-up type. Rules then run synchronously over the result (context.ts → `evaluateRule`).
  *
  * Bounds (ruling R11): only the columns rules read are selected, `attributes` reduced to the keys rules declare
  * (`RuleDef.attributeKeys`); per kind at most {@link MAX_ROWS_PER_KIND} rows, the most recent by arrival – when a
@@ -14,7 +14,7 @@
  * burst flushed at once counts as arriving together. History look-ups (country baseline, export median) look back
  * by `occurredAt`; the export median excludes events that arrived in the window.
  */
-import { and, desc, eq, gte, inArray, isNotNull, lt, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, like, lt, lte, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db, type DbOrTx } from "@/db/client";
 import { events, settings, sources, trafficMinutes, trafficTopIps } from "@/db/schema";
@@ -48,6 +48,11 @@ export async function loadRuleSettings(database: DbOrTx = db): Promise<RuleSetti
   return { tunnelIps: read("tunnelIps"), allowedIps: read("allowedIps") };
 }
 
+/** `LIKE` pattern matching every kind that starts with `prefix` (`\`, `%` and `_` in it escaped). */
+export function prefixPattern(prefix: string): string {
+  return `${prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
 /** `attributes` reduced to `keys` (absent keys dropped); `'{}'` when no rule reads attributes. */
 function attributesSubset(keys: readonly string[]) {
   if (keys.length === 0) return sql<Record<string, unknown>>`'{}'::jsonb`.mapWith(events.attributes);
@@ -73,6 +78,7 @@ export async function loadWindow(
 
   // Events: longest window per kind, one capped query per kind.
   const kindMinutes = new Map<string, number>();
+  const prefixMinutes = new Map<string, number>();
   const attributeKeys = new Set<string>();
   let trafficMinutesNeeded = 0;
   let topIpMinutesNeeded = 0;
@@ -83,6 +89,7 @@ export async function loadWindow(
   for (const { def, params } of rules) {
     const minutes = def.windowMinutes(params);
     for (const kind of def.kinds) kindMinutes.set(kind, Math.max(kindMinutes.get(kind) ?? 0, minutes));
+    for (const prefix of def.kindPrefixes ?? []) prefixMinutes.set(prefix, Math.max(prefixMinutes.get(prefix) ?? 0, minutes));
     for (const key of def.attributeKeys ?? []) attributeKeys.add(key);
     const needs = def.needs?.(params) ?? {};
     if (needs.traffic) trafficMinutesNeeded = Math.max(trafficMinutesNeeded, minutes);
@@ -102,6 +109,7 @@ export async function loadWindow(
     occurredAt: events.occurredAt,
     receivedAt: events.receivedAt,
     kind: events.kind,
+    severity: events.severity,
     ip: events.ip,
     country: events.country,
     actorSub: events.actorSub,
@@ -113,20 +121,29 @@ export async function loadWindow(
   };
   const eventRows: EventRow[] = [];
   const truncated: string[] = [];
-  for (const [kind, minutes] of kindMinutes) {
+  // An event can match a kind and a prefix (or two prefixes): each is kept once.
+  const loaded = new Set<string>();
+  const loadEvents = async (label: string, match: SQL, minutes: number) => {
     const rows = await database
       .select(columns)
       .from(events)
-      .where(and(eq(events.kind, kind), gte(events.receivedAt, eventWindowStart(now, minutes)), lte(events.receivedAt, now)))
+      .where(and(match, gte(events.receivedAt, eventWindowStart(now, minutes)), lte(events.receivedAt, now)))
       .orderBy(desc(events.receivedAt))
       .limit(maxRowsPerKind + 1);
     if (rows.length > maxRowsPerKind) {
       rows.length = maxRowsPerKind;
-      truncated.push(kind);
-      console.warn(`[rules] ${kind}: more than ${maxRowsPerKind} events in ${minutes} min – evaluating the newest ${maxRowsPerKind}`);
+      truncated.push(label);
+      console.warn(`[rules] ${label}: more than ${maxRowsPerKind} events in ${minutes} min – evaluating the newest ${maxRowsPerKind}`);
     }
-    eventRows.push(...rows);
-  }
+    for (const row of rows) {
+      const key = `${row.sourceId}/${row.id}`;
+      if (loaded.has(key)) continue;
+      loaded.add(key);
+      eventRows.push(row);
+    }
+  };
+  for (const [kind, minutes] of kindMinutes) await loadEvents(kind, eq(events.kind, kind), minutes);
+  for (const [prefix, minutes] of prefixMinutes) await loadEvents(`${prefix}*`, like(events.kind, prefixPattern(prefix)), minutes);
 
   const traffic =
     trafficMinutesNeeded > 0
