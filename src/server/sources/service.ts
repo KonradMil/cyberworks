@@ -53,7 +53,7 @@ export async function revokeKey(keyId: string, now: Date = new Date()): Promise<
     .where(and(eq(sourceKeys.id, keyId), isNull(sourceKeys.revokedAt)));
 }
 
-/** The source of a valid `Bearer ww_…` key; null for missing/malformed/unknown/revoked/expired keys or disabled sources. */
+/** The source of a valid `Bearer cw_…` key; null for missing/malformed/unknown/revoked/expired keys or disabled sources. */
 export async function authenticateKey(authorizationHeader: string | null, now: Date): Promise<Source | null> {
   const key = parseBearer(authorizationHeader);
   if (!key) return null;
@@ -110,11 +110,11 @@ export async function recordHeartbeat(
   });
 }
 
-/** Name of WatchWorks' own source (panel sign-ins, later settings changes). */
-export const INTERNAL_SOURCE_NAME = "watchworks";
+/** Name of CyberWorks' own source (panel sign-ins, later settings changes). */
+export const INTERNAL_SOURCE_NAME = "cyberworks";
 
 /**
- * WatchWorks' own source (`watchworks`, kind `app`, environment `production`), created on first use without any
+ * CyberWorks' own source (`cyberworks`, kind `app`, environment `production`), created on first use without any
  * key – nothing outside this process can send events as it. Idempotent and safe under concurrency.
  */
 export async function ensureInternalSource(): Promise<Source> {

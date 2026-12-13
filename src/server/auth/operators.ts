@@ -1,8 +1,8 @@
 /**
  * Who may use the panel (spec §11). Authentication is mikroapps' (OIDC); access is decided here:
- * 1. the sign-in's company (`organization.id` of the ID token) must be `WATCHWORKS_ORGANIZATION_ID`, AND
+ * 1. the sign-in's company (`organization.id` of the ID token) must be `CYBERWORKS_ORGANIZATION_ID`, AND
  * 2. the `sub` must be in `operators` (keyed by `sub`, never by e-mail).
- * Bootstrap: while `operators` is empty, `WATCHWORKS_BOOTSTRAP_SUBJECT` is admitted and becomes the first operator.
+ * Bootstrap: while `operators` is empty, `CYBERWORKS_BOOTSTRAP_SUBJECT` is admitted and becomes the first operator.
  * Afterwards the list is managed with the CLI (`pnpm operators add|remove|list`, src/cli/operators.ts).
  * One role: every operator has the same rights.
  */

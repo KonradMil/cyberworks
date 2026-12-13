@@ -1,11 +1,11 @@
 /**
  * Local operator sessions (framework-agnostic; Next.js glue in `./session.ts`).
  *
- * A session is created at the OIDC callback: opaque random token in the `ww_session` cookie, only its SHA-256 in
+ * A session is created at the OIDC callback: opaque random token in the `cw_session` cookie, only its SHA-256 in
  * `sessions.token_hash`, plus the portal `sid`, the organization of this sign-in and the portal refresh + ID token
  * (AES-256-GCM encrypted). Lifetime and re-validation (see `SESSION_POLICY`):
  * - every request validates the local row: it must not be expired, its operator must still exist (removing an
- *   operator deletes the sessions too) and its organization must still be `WATCHWORKS_ORGANIZATION_ID`;
+ *   operator deletes the sessions too) and its organization must still be `CYBERWORKS_ORGANIZATION_ID`;
  * - once the portal access token has expired (`revalidate_at`, ≈ 10 min of activity) the session is re-validated with
  *   a refresh (single-flight per session – refresh tokens rotate); the fresh ID token must be the same person in the
  *   same company and still pass `resolveOperatorAccess`;

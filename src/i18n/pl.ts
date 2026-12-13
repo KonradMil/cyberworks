@@ -4,7 +4,7 @@
  */
 export const pl = {
   app: {
-    name: "WatchWorks",
+    name: "CyberWorks",
     tagline: "Monitoring bezpieczeństwa usług mikroapps",
   },
   common: {
@@ -25,13 +25,13 @@ export const pl = {
     userMenu: "Menu użytkownika",
     signedOut: {
       title: "Wylogowano",
-      description: "Wylogowano z WatchWorks.",
+      description: "Wylogowano z CyberWorks.",
       signIn: "Zaloguj się ponownie",
     },
     signInError: {
       title: "Nie udało się zalogować",
       cancelled: "Logowanie zostało przerwane.",
-      app_not_enabled: "WatchWorks nie jest włączony dla żadnej z Twoich firm w mikroapps.",
+      app_not_enabled: "CyberWorks nie jest włączony dla żadnej z Twoich firm w mikroapps.",
       no_company: "Nie należysz jeszcze do żadnej firmy w mikroapps.",
       expired: "Sesja logowania wygasła albo została otwarta w innej karcie. Zaloguj się ponownie.",
       no_organization: "mikroapps nie przekazało, w której firmie się logujesz. Zaloguj się ponownie i wybierz firmę.",
@@ -43,7 +43,7 @@ export const pl = {
     /** Deliberately generic: never says which check (company, operator list) failed. */
     noAccess: {
       title: "Brak dostępu",
-      description: "To konto nie ma dostępu do panelu WatchWorks.",
+      description: "To konto nie ma dostępu do panelu CyberWorks.",
       logout: "Wyloguj i użyj innego konta",
     },
   },

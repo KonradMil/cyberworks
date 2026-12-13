@@ -2,7 +2,7 @@
 @import "tw-animate-css";
 
 /*
- * WatchWorks in "Noc", the shared mikroapps look (approved mockup: the portal's docs/design/noc.html, screen
+ * CyberWorks in "Noc", the shared mikroapps look (approved mockup: the portal's docs/design/noc.html, screen
  * "W aplikacji"). Dark only: <html class="dark">. Recipe: /Users/konrad/Projects/kanbanworks/docs/noc-migration.md.
  */
 
@@ -28,7 +28,7 @@
   --text-3: #838b9d;
   --line: rgb(255 255 255 / 0.08);
   --line-2: rgb(255 255 255 / 0.16);
-  /* The portal's signal colour; an app sets its own (WatchWorks: below, after the shared block). */
+  /* The portal's signal colour; an app sets its own (CyberWorks: below, after the shared block). */
   --signal: #d4f24a;
   --on-signal: #0b0d12;
   /* Second glow of the page background (top right). */
@@ -222,12 +222,12 @@
 }
 
 /* ==================================================================================================================
- * WatchWorks – what differs from the portal. Keep this block small: the signal colour, its glow, and the few
+ * CyberWorks – what differs from the portal. Keep this block small: the signal colour, its glow, and the few
  * app-specific rules that cannot live in a component.
  * ================================================================================================================ */
 
 :root {
-  /* WatchWorks' signal colour (provisional: not yet in the portal's APP_ACCENTS) and the page glow in the same hue. */
+  /* CyberWorks' signal colour (provisional: not yet in the portal's APP_ACCENTS) and the page glow in the same hue. */
   --signal: #3ee6b5;
   --on-signal: #0b0d12;
   --glow: #3ee6b5;

@@ -14,7 +14,7 @@ function derivedKey(purpose: Purpose, raw: string | undefined = process.env.CRED
   if (!raw) throw new Error("CREDENTIALS_KEY is not set");
   const ikm = Buffer.from(raw, "base64");
   if (ikm.length !== 32) throw new Error("CREDENTIALS_KEY must be 32 bytes, base64-encoded");
-  return Buffer.from(hkdfSync("sha256", ikm, Buffer.alloc(0), `watchworks/auth/${purpose}/v1`, 32));
+  return Buffer.from(hkdfSync("sha256", ikm, Buffer.alloc(0), `cyberworks/auth/${purpose}/v1`, 32));
 }
 
 export interface EncryptedPayload {

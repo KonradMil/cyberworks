@@ -10,7 +10,7 @@ import { isUuid } from "./util";
 
 /**
  * `alive` – reported within 3× its expected interval; `silent` – not, or never; `dropping` – reported lost events
- * (`custom.source.dropped`) in the last 24 h; `internal` – WatchWorks' own source (no agent); `disabled`.
+ * (`custom.source.dropped`) in the last 24 h; `internal` – CyberWorks' own source (no agent); `disabled`.
  */
 export type SourceStatus = "alive" | "silent" | "dropping" | "internal" | "disabled";
 

@@ -143,7 +143,7 @@ export async function createSourceAction(input: unknown): Promise<ActionResult<{
   return ok({ sourceId: created.source.id, name: created.source.name, key: created.key });
 }
 
-/** An external source by id; WatchWorks' own source never gets keys (nothing outside may send as it). */
+/** An external source by id; CyberWorks' own source never gets keys (nothing outside may send as it). */
 async function externalSource(sourceId: string) {
   const [row] = await db.select({ id: sources.id, name: sources.name }).from(sources).where(eq(sources.id, sourceId));
   return row && row.name !== INTERNAL_SOURCE_NAME ? row : null;

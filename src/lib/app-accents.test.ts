@@ -25,7 +25,7 @@ describe("app accents (mikroapps world)", () => {
     expect(appAccent("bookworks")).toBe("#FF8466");
   });
 
-  it("the Noc tokens carry WatchWorks' signal colour and keep text readable on every surface", () => {
+  it("the Noc tokens carry CyberWorks' signal colour and keep text readable on every surface", () => {
     const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
     // The last declaration wins: the shared block first, then the app's own overrides (--signal, --glow).
     const token = (name: string) => {
@@ -33,7 +33,7 @@ describe("app accents (mikroapps world)", () => {
       if (all.length === 0) throw new Error(`--${name} not found`);
       return all.at(-1)![1]!.toUpperCase();
     };
-    // WatchWorks is not in the portal's APP_ACCENTS yet: its own signal colour must not borrow another app's.
+    // CyberWorks is not in the portal's APP_ACCENTS yet: its own signal colour must not borrow another app's.
     expect(Object.values(APP_ACCENTS).map((c) => c.toUpperCase())).not.toContain(token("signal"));
     expect(contrast(token("signal"), token("on-signal"))).toBeGreaterThanOrEqual(4.5);
     for (const surface of ["bg", "surface", "surface-2", "surface-3"]) {

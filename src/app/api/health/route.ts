@@ -4,8 +4,8 @@
  * the last 5 minutes, including a fresh deploy before the first run).
  *
  * External dead-man monitor: point an HTTP check (e.g. Healthchecks.io or Better Stack uptime) at
- * `https://<watchworks host>/api/health` every 1–5 minutes, alerting on any non-200 status or timeout. This is what
- * catches WatchWorks itself being down – its own alerts cannot.
+ * `https://<cyberworks host>/api/health` every 1–5 minutes, alerting on any non-200 status or timeout. This is what
+ * catches CyberWorks itself being down – its own alerts cannot.
  */
 import { checkHealth } from "@/server/ops/health";
 

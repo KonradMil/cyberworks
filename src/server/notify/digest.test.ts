@@ -8,7 +8,7 @@ import { digestWindow, sendDigest } from "./digest";
 import { createMemoryTransport, EmailTransportError } from "./email";
 
 const HOUR = 3_600_000;
-const PUBLIC_URL = "https://watchworks.example.pl";
+const PUBLIC_URL = "https://cyberworks.example.pl";
 
 describe("digestWindow (Europe/Warsaw, DST-aware)", () => {
   it("2027-10-31 (CEST → CET): from 30.10 07:00 CEST to 31.10 07:00 CET = 25 h", () => {
@@ -118,7 +118,7 @@ describe("sendDigest", () => {
     expect(result).toMatchObject({ status: "sent", emails: 1 });
     expect(mail.sent).toHaveLength(1);
     const m = mail.sentTo("anna@example.pl")[0]!;
-    expect(m.subject).toBe("[WatchWorks] Podsumowanie z 31.10.2027");
+    expect(m.subject).toBe("[CyberWorks] Podsumowanie z 31.10.2027");
     const text = m.text;
     expect(text).toContain("za okres 30.10.2027, 07:00 – 31.10.2027, 07:00");
 

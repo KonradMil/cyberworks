@@ -1,5 +1,5 @@
 /**
- * Panel sign-ins as events of WatchWorks' own source (spec §11: sign-ins to the panel are visible in the panel).
+ * Panel sign-ins as events of CyberWorks' own source (spec §11: sign-ins to the panel are visible in the panel).
  * `panel.login` for a granted sign-in, `auth.login.failure` with `attributes.reason` for a denied one. Never an e-mail
  * or a token – only the portal `sub`, the client IP and user agent. Recording never fails the sign-in.
  */

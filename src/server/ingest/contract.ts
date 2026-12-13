@@ -12,7 +12,7 @@
  *    `severity` outside {@link SEVERITIES}, `actor.key` not 64 hex chars, over-long strings, strings with NUL or
  *    unpaired surrogates (Postgres rejects them), `attributes` not a plain JSON object.
  * 2. `unknown_kind` – `kind` neither in {@link EVENT_KINDS} nor `custom.<name>` ({@link CUSTOM_KIND_PATTERN}).
- *    `reserved_kind` – `panel.*` or `custom.source.*`, written only by WatchWorks itself ({@link isReservedKind}).
+ *    `reserved_kind` – `panel.*` or `custom.source.*`, written only by CyberWorks itself ({@link isReservedKind}).
  * 3. `invalid_time` – `occurredAt` not ISO 8601 UTC with `Z`, older than 7 days or more than 5 minutes ahead.
  * 4. `invalid_ip` – `ip` is not a plain IPv4/IPv6 address (see {@link normaliseIp}).
  * 5. `forbidden_attribute` – any key in `attributes`, at any depth, contains a word from
@@ -181,7 +181,7 @@ export function isKnownKind(kind: string): boolean {
 }
 
 /**
- * Kinds only WatchWorks itself writes (its own source, through `storeEvents`, never through ingest): `panel.*` and
+ * Kinds only CyberWorks itself writes (its own source, through `storeEvents`, never through ingest): `panel.*` and
  * `custom.source.*` (e.g. `custom.source.dropped` from heartbeats). An external source sending one is rejected.
  */
 export function isReservedKind(kind: string): boolean {

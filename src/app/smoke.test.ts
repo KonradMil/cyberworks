@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { t } from "@/i18n";
 import { createTestDb } from "@/test/db";
 
-describe("WatchWorks skeleton (smoke)", () => {
+describe("CyberWorks skeleton (smoke)", () => {
   const { client } = createTestDb();
   afterAll(() => client.end());
 
@@ -13,7 +13,7 @@ describe("WatchWorks skeleton (smoke)", () => {
     expect(journal?.name).toBe("drizzle.__drizzle_migrations");
   });
 
-  it("the app's name is WatchWorks", () => {
-    expect(t.app.name).toBe("WatchWorks");
+  it("the app's name is CyberWorks", () => {
+    expect(t.app.name).toBe("CyberWorks");
   });
 });

@@ -1,7 +1,7 @@
 /** Where a sign-in lands when no (valid) `returnTo` was given. */
 export const DEFAULT_RETURN_TO = "/";
 
-const BASE = "http://watchworks.invalid";
+const BASE = "http://cyberworks.invalid";
 
 /**
  * A safe local path for the post-sign-in redirect, or `DEFAULT_RETURN_TO`. Only same-origin, absolute-path

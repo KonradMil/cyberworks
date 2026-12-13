@@ -15,11 +15,11 @@ describe("source-silent", () => {
     expect(run(rule, { sources: [source({ expectedIntervalSeconds: 3600, lastSeenAt: ago(3 * 3600 - 1) })] })).toEqual([]);
   });
 
-  it("skips disabled sources, never-seen sources and the internal watchworks source", () => {
+  it("skips disabled sources, never-seen sources and the internal cyberworks source", () => {
     const sources = [
       source({ lastSeenAt: ago(9999), disabledAt: NOW }),
       source({ lastSeenAt: null }),
-      source({ name: "watchworks", lastSeenAt: ago(9999) }),
+      source({ name: "cyberworks", lastSeenAt: ago(9999) }),
     ];
     expect(run(rule, { sources })).toEqual([]);
   });

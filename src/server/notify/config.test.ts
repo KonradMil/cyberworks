@@ -2,22 +2,22 @@ import { describe, expect, it } from "vitest";
 import { missingNotifyEnv, notifyEnvError } from "./config";
 
 const complete = {
-  WATCHWORKS_PUBLIC_URL: "https://watchworks.example.pl",
+  CYBERWORKS_PUBLIC_URL: "https://cyberworks.example.pl",
   SMTP_HOST: "smtp.example.pl",
   SMTP_PORT: "587",
-  MAIL_FROM: "WatchWorks <no-reply@example.pl>",
+  MAIL_FROM: "CyberWorks <no-reply@example.pl>",
 };
 
 describe("missingNotifyEnv", () => {
   it("accepts a complete configuration (APP_URL may stand in for the public URL)", () => {
     expect(missingNotifyEnv(complete, { sms: false })).toEqual([]);
-    const { WATCHWORKS_PUBLIC_URL: _, ...rest } = complete;
-    expect(missingNotifyEnv({ ...rest, APP_URL: "https://watchworks.example.pl" }, { sms: false })).toEqual([]);
+    const { CYBERWORKS_PUBLIC_URL: _, ...rest } = complete;
+    expect(missingNotifyEnv({ ...rest, APP_URL: "https://cyberworks.example.pl" }, { sms: false })).toEqual([]);
   });
 
   it("names every missing variable, blank counts as missing", () => {
     expect(missingNotifyEnv({ SMTP_HOST: "  " }, { sms: false })).toEqual([
-      "WATCHWORKS_PUBLIC_URL",
+      "CYBERWORKS_PUBLIC_URL",
       "SMTP_HOST",
       "SMTP_PORT",
       "MAIL_FROM",

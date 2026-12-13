@@ -27,7 +27,7 @@ async function main(argv: string[]): Promise<number> {
     case "list": {
       if (sub) break;
       const rows = await listOperators();
-      if (rows.length === 0) console.log("No operators yet (the first one comes from WATCHWORKS_BOOTSTRAP_SUBJECT).");
+      if (rows.length === 0) console.log("No operators yet (the first one comes from CYBERWORKS_BOOTSTRAP_SUBJECT).");
       for (const op of rows) console.log(`${op.subject}\t${op.name}\t${op.addedAt.toISOString()}\t${op.addedBy ?? "-"}`);
       return 0;
     }

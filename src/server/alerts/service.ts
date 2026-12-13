@@ -3,7 +3,7 @@
  * (partial unique index `alerts_open_rule_group_uq`). A closed alert is history: the next finding opens a new one, but
  * only for what the closed alert did not cover (see {@link sinceClose}) – closing an alert must not bring it straight
  * back from the same events and notify again.
- * Operator actions (acknowledge, close, mute) are recorded as `panel.setting.changed` events of WatchWorks' own
+ * Operator actions (acknowledge, close, mute) are recorded as `panel.setting.changed` events of CyberWorks' own
  * source.
  *
  * Counting (`alerts.eventCount`): rule windows overlap between runs, so a finding's `eventCount` is the count in the

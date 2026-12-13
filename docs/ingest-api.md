@@ -1,7 +1,7 @@
-# WatchWorks – API przyjmowania zdarzeń
+# CyberWorks – API przyjmowania zdarzeń
 
 Kontrakt, według którego źródła (paczka `app-kit/security`, paczka Laravel, agent serwerowy, dowolny skrypt) wysyłają
-zdarzenia bezpieczeństwa do centrali WatchWorks. Kontrakt jest **zamrożony**: zmiany mogą go tylko rozszerzać
+zdarzenia bezpieczeństwa do centrali CyberWorks. Kontrakt jest **zamrożony**: zmiany mogą go tylko rozszerzać
 w sposób zgodny wstecz. Źródło prawdy w kodzie: `src/server/ingest/contract.ts` (walidacja),
 `src/server/ingest/http.ts` (uwierzytelnianie, limity, błędy), `src/server/ingest/store.ts` (zapis, idempotencja),
 `src/app/api/ingest/events/route.ts` i `src/app/api/ingest/heartbeat/route.ts` (endpointy). Ten dokument jest z nimi
@@ -25,10 +25,10 @@ i błąd paczki.
 
 - **Źródło** to jedna usługa lub serwer (np. `bookworks-prod`, `vps-1`): nazwa, rodzaj (`app` / `server`),
   środowisko i oczekiwany odstęp zgłoszeń (domyślnie 60 s). Tworzy się je w panelu (ekran „Źródła”).
-- **Klucz źródła** ma postać `ww_` + 43 znaki base64url (32 losowe bajty), czyli 46 znaków, wzorzec
-  `^ww_[A-Za-z0-9_-]{43}$`. Panel pokazuje go **raz**; w bazie leży tylko jego SHA-256 i pierwsze 8 znaków
+- **Klucz źródła** ma postać `cw_` + 43 znaki base64url (32 losowe bajty), czyli 46 znaków, wzorzec
+  `^cw_[A-Za-z0-9_-]{43}$`. Panel pokazuje go **raz**; w bazie leży tylko jego SHA-256 i pierwsze 8 znaków
   (do rozpoznania na liście).
-- Każde zapytanie niesie nagłówek `Authorization: Bearer ww_…` (słowo `Bearer` bez względu na wielkość liter).
+- Każde zapytanie niesie nagłówek `Authorization: Bearer cw_…` (słowo `Bearer` bez względu na wielkość liter).
   Brak nagłówka, zły format, nieznany, unieważniony albo wygasły klucz, a także wyłączone źródło → `401`.
 - **Obrót klucza**: panel wydaje nowy klucz, a dotychczasowe aktywne klucze tego źródła działają jeszcze **24 godziny**
   (potem wygasają). W tym czasie podmień klucz w konfiguracji źródła. **Unieważnienie** działa natychmiast.
@@ -160,7 +160,7 @@ klucz:
 - Reguły kont porównują `actor.sub` i `actor.key` między **wszystkimi** źródłami. Ta sama osoba ma ten sam klucz
   tylko przy tym samym sekrecie i tej samej normalizacji – źródła, których próby mają się sumować, muszą używać
   wspólnego sekretu HMAC.
-- `actor.role` podaje źródło (WatchWorks nie pyta portalu o członków). Reguła „Logowanie administratora /
+- `actor.role` podaje źródło (CyberWorks nie pyta portalu o członków). Reguła „Logowanie administratora /
   właściciela z nowego kraju” patrzy na role `owner` i `admin`.
 
 ## 4. Rodzaje zdarzeń
@@ -187,8 +187,8 @@ bez których dana reguła zdarzenia nie zauważy – zdarzenie zostanie przyjęt
 | `vpn.session.start` | połączenie z serwerem tunelowym (WireGuard) | – | – |
 | `vpn.session.end` | rozłączenie z serwerem tunelowym | – | – |
 | `crowdsec.decision` | decyzja CrowdSec o adresie | `scenario`, `duration`, `origin` (niżej) | `ip`, `origin` |
-| `panel.login` | logowanie do panelu WatchWorks (zapisuje sama centrala) | – | – |
-| `panel.setting.changed` | zmiana w panelu WatchWorks (zapisuje sama centrala) | – | – |
+| `panel.login` | logowanie do panelu CyberWorks (zapisuje sama centrala) | – | – |
+| `panel.setting.changed` | zmiana w panelu CyberWorks (zapisuje sama centrala) | – | – |
 | `custom.<nazwa>` | własne zdarzenia usługi | – | – |
 
 Uwagi:
@@ -199,7 +199,7 @@ Uwagi:
 - **`custom.<nazwa>`**: wzorzec `^custom\.[a-z][a-z0-9_.]{0,62}$` (małe litery, cyfry, `_`, `.`). Inny rodzaj spoza
   tabeli → `unknown_kind`. Przestrzeń `custom.source.*` jest **zarezerwowana dla centrali** (`custom.source.dropped`
   z heartbeatu) – takie zdarzenie wysłane przez źródło jest odrzucane (`reserved_kind`).
-- `panel.login` i `panel.setting.changed` zapisuje centrala jako własne źródło `watchworks` (bez klucza); wysłane
+- `panel.login` i `panel.setting.changed` zapisuje centrala jako własne źródło `cyberworks` (bez klucza); wysłane
   przez źródło zewnętrzne są odrzucane (`reserved_kind`). Tak samo każdy inny rodzaj `panel.*`.
 
 ### `http.summary`
@@ -352,22 +352,22 @@ osiągalny; `429` oznacza zwykle pętlę ponowień bez odstępu.
 
 ## 8. Przykłady
 
-W przykładach adres centrali i klucz pochodzą ze zmiennych środowiskowych `WATCHWORKS_URL` i `WATCHWORKS_KEY`
-(np. `https://watchworks.example` i `ww_…`), a sekret HMAC z `WATCHWORKS_HMAC_SECRET`. To nazwy przykładowe po
+W przykładach adres centrali i klucz pochodzą ze zmiennych środowiskowych `CYBERWORKS_URL` i `CYBERWORKS_KEY`
+(np. `https://cyberworks.example` i `cw_…`), a sekret HMAC z `CYBERWORKS_HMAC_SECRET`. To nazwy przykładowe po
 stronie źródła, nie zmienne centrali.
 
 ### curl
 
 ```bash
 # Jedno zdarzenie custom.test (to samo pokazuje panel przy dodaniu źródła).
-curl -sS -X POST "$WATCHWORKS_URL/api/ingest/events" \
-  -H "Authorization: Bearer $WATCHWORKS_KEY" \
+curl -sS -X POST "$CYBERWORKS_URL/api/ingest/events" \
+  -H "Authorization: Bearer $CYBERWORKS_KEY" \
   -H "Content-Type: application/json" \
   -d "{\"events\":[{\"id\":\"$(uuidgen | tr A-Z a-z)\",\"occurredAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\",\"kind\":\"custom.test\"}]}"
 
 # Heartbeat.
-curl -sS -X POST "$WATCHWORKS_URL/api/ingest/heartbeat" \
-  -H "Authorization: Bearer $WATCHWORKS_KEY" \
+curl -sS -X POST "$CYBERWORKS_URL/api/ingest/heartbeat" \
+  -H "Authorization: Bearer $CYBERWORKS_KEY" \
   -H "Content-Type: application/json" \
   -d '{"version":"curl-test/1.0","dropped":0}'
 ```
@@ -385,17 +385,17 @@ function uuid4(): string {
 
 /** actor.key: HMAC-SHA256 (hex) of the normalised e-mail. The e-mail itself is never sent. */
 function actorKey(string $email): string {
-    return hash_hmac('sha256', strtolower(trim($email)), getenv('WATCHWORKS_HMAC_SECRET'));
+    return hash_hmac('sha256', strtolower(trim($email)), getenv('CYBERWORKS_HMAC_SECRET'));
 }
 
 /** POSTs JSON; returns [status, decoded body|null, headers]. */
-function watchworksPost(string $path, array $payload): array {
+function cyberworksPost(string $path, array $payload): array {
     $headers = [];
-    $ch = curl_init(rtrim(getenv('WATCHWORKS_URL'), '/') . $path);
+    $ch = curl_init(rtrim(getenv('CYBERWORKS_URL'), '/') . $path);
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
         CURLOPT_HTTPHEADER => [
-            'Authorization: Bearer ' . getenv('WATCHWORKS_KEY'),
+            'Authorization: Bearer ' . getenv('CYBERWORKS_KEY'),
             'Content-Type: application/json',
         ],
         CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
@@ -423,10 +423,10 @@ $event = [
     'attributes' => ['reason' => 'bad_password'],
 ];
 
-[$status, $body, $headers] = watchworksPost('/api/ingest/events', ['events' => [$event]]);
+[$status, $body, $headers] = cyberworksPost('/api/ingest/events', ['events' => [$event]]);
 if ($status === 200) {
     foreach ($body['results'] as $i => $r) {
-        if ($r['status'] === 'rejected') error_log("watchworks: event $i rejected: {$r['reason']}");
+        if ($r['status'] === 'rejected') error_log("cyberworks: event $i rejected: {$r['reason']}");
     }
     // accepted / duplicate / rejected: all done – drop the batch from the buffer.
 } elseif ($status === 429) {
@@ -434,7 +434,7 @@ if ($status === 200) {
 } elseif ($status === 0 || $status >= 500) {
     // network error or server error: retry the same batch later with growing backoff
 } else {
-    error_log("watchworks: HTTP $status " . json_encode($body)); // 400/401/413: do not retry as is
+    error_log("cyberworks: HTTP $status " . json_encode($body)); // 400/401/413: do not retry as is
 }
 ```
 
@@ -450,13 +450,13 @@ import urllib.request
 import uuid
 from datetime import datetime, timezone
 
-URL = os.environ["WATCHWORKS_URL"].rstrip("/")
-KEY = os.environ["WATCHWORKS_KEY"]
+URL = os.environ["CYBERWORKS_URL"].rstrip("/")
+KEY = os.environ["CYBERWORKS_KEY"]
 
 
 def actor_key(email: str) -> str:
     """actor.key: HMAC-SHA256 (hex) of the normalised e-mail. The e-mail itself is never sent."""
-    secret = os.environ["WATCHWORKS_HMAC_SECRET"].encode()
+    secret = os.environ["CYBERWORKS_HMAC_SECRET"].encode()
     return hmac.new(secret, email.strip().lower().encode(), hashlib.sha256).hexdigest()
 
 
@@ -494,14 +494,14 @@ status, body, headers = post("/api/ingest/events", {"events": [event]})
 if status == 200:
     for i, r in enumerate(body["results"]):
         if r["status"] == "rejected":
-            print(f"watchworks: event {i} rejected: {r['reason']}")
+            print(f"cyberworks: event {i} rejected: {r['reason']}")
     # accepted / duplicate / rejected: all done – drop the batch from the buffer.
 elif status == 429:
     wait = int(headers.get("Retry-After", "60"))  # retry the same batch after `wait` seconds
 elif status == 0 or status >= 500:
     pass  # network or server error: retry the same batch later with growing backoff
 else:
-    print(f"watchworks: HTTP {status} {body}")  # 400/401/413: do not retry as is
+    print(f"cyberworks: HTTP {status} {body}")  # 400/401/413: do not retry as is
 
 post("/api/ingest/heartbeat", {"version": "my-service/1.0", "dropped": 0})
 ```

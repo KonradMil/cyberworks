@@ -1,6 +1,6 @@
 "use client";
 /**
- * The signed-in frame (docs/design/noc.html, screen "W aplikacji"; the portal's RailShell with WatchWorks' content).
+ * The signed-in frame (docs/design/noc.html, screen "W aplikacji"; the portal's RailShell with CyberWorks' content).
  * From the `rail` breakpoint (900 px): a sticky translucent rail on the left – the app's brand, the panel's screens,
  * and the operator at the foot. Below it: a top bar (menu, brand, avatar) and the same rail content in a left drawer
  * (Sheet: focus trapped, Esc and the scrim close it, closes on navigation).

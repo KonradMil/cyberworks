@@ -18,11 +18,11 @@ import { seal, unseal } from "./tokens";
 
 /**
  * Pre-login cookies: httpOnly, SameSite from `cookieBase`, 10 minutes, path `/api/auth`. ONE COOKIE PER SIGN-IN,
- * named after its `state` (`ww_oidc_login_<hash of state>`), so sign-ins started in parallel tabs do not overwrite
+ * named after its `state` (`cw_oidc_login_<hash of state>`), so sign-ins started in parallel tabs do not overwrite
  * each other; the callback picks the cookie by the returned `state`. At most `MAX_PARALLEL_SIGN_INS` are kept.
  * `LOGIN_COOKIE` is the name prefix and the sealing AAD.
  */
-export const LOGIN_COOKIE = "ww_oidc_login";
+export const LOGIN_COOKIE = "cw_oidc_login";
 export const LOGIN_STATE_TTL_S = 10 * 60;
 export const MAX_PARALLEL_SIGN_INS = 5;
 
@@ -56,7 +56,7 @@ export function loginCookiesToDrop(cookies: ReadonlyArray<{ name: string; value:
  * Short-lived cookie for the "no access" page: only the ID token for its logout button (so another mikroapps account
  * can be used). The reason is deliberately NOT carried – the page does not say which check failed.
  */
-export const DENIED_COOKIE = "ww_oidc_denied";
+export const DENIED_COOKIE = "cw_oidc_denied";
 export const DENIED_TTL_S = 10 * 60;
 
 interface LoginState {

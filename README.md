@@ -1,4 +1,4 @@
-# WatchWorks
+# CyberWorks
 
 Wewnętrzne narzędzie zespołu mikroapps do monitoringu bezpieczeństwa. Centrala przyjmuje zdarzenia bezpieczeństwa
 z aplikacji mikroapps i serwerów (logowania, odrzucone tokeny, złe podpisy webhooków, eksporty, podsumowania ruchu
@@ -44,30 +44,30 @@ Wymagania: Node 22, pnpm 10, Docker.
 ```bash
 pnpm install
 cp .env.example .env          # uzupełnij wartości – opis zmiennych w pliku i niżej
-pnpm db:up                    # Postgres 17 na localhost:54338 (użytkownik/hasło/baza: watchworks)
+pnpm db:up                    # Postgres 17 na localhost:54338 (użytkownik/hasło/baza: cyberworks)
 pnpm db:migrate               # migracje z src/db/migrations
 pnpm dev                      # panel i API na http://localhost:3500
 pnpm worker                   # w osobnym terminalu: reguły, powiadomienia, retencja
 ```
 
-- **Baza.** `pnpm db:up` uruchamia usługę `db` z `docker-compose.yml` na porcie **54338** (54339 zajmuje baza
-  portalu). Inny port: `WATCHWORKS_DB_PORT=… pnpm db:up` i ten sam port w `DATABASE_URL`. `pnpm db:down` zatrzymuje
-  kontener.
+- **Baza.** `pnpm db:up` uruchamia usługę `cyberworks-db` z `docker-compose.yml` (kontener `cyberworks-db`, wolumen
+  `cyberworks-pgdata`) na porcie **54338** (54339 zajmuje baza portalu). Inny port: `CYBERWORKS_DB_PORT=… pnpm db:up`
+  i ten sam port w `DATABASE_URL`. `pnpm db:down` zatrzymuje kontener.
 - **Uwaga – sieci Dockera.** Na maszynie z wieloma projektami `pnpm db:up` może się nie udać z błędem
   „all predefined address pools have been fully subnetted” (docker compose tworzy własną sieć, a pula adresów
   Dockera się wyczerpała). Wtedy usuń nieużywane sieci (`docker network prune` – usuwa sieci wszystkich projektów,
   które nie mają działających kontenerów) albo uruchom bazę bez compose, w domyślnej sieci:
 
   ```bash
-  docker run -d --name watchworks-db -p 54338:5432 \
-    -e POSTGRES_USER=watchworks -e POSTGRES_PASSWORD=watchworks -e POSTGRES_DB=watchworks \
-    -v watchworks-pgdata:/var/lib/postgresql/data postgres:17
+  docker run -d --name cyberworks-db -p 54338:5432 \
+    -e POSTGRES_USER=cyberworks -e POSTGRES_PASSWORD=cyberworks -e POSTGRES_DB=cyberworks \
+    -v cyberworks-pgdata:/var/lib/postgresql/data postgres:17
   ```
 
 - **Logowanie lokalnie** wymaga działającego portalu mikroapps na :3100 (repozytorium
-  `/Users/konrad/Projects/microapps`: `pnpm dev` + `pnpm worker`, wcześniej `pnpm dev:seed`) i WatchWorks
+  `/Users/konrad/Projects/microapps`: `pnpm dev` + `pnpm worker`, wcześniej `pnpm dev:seed`) i CyberWorks
   zarejestrowanego tam jako aplikacja (patrz [Rejestracja w portalu](#rejestracja-w-portalu-mikroapps-właściciel);
-  lokalnie `APP_URL=http://localhost:3500`, `OIDC_ISSUER=http://localhost:3100/oidc`, `OIDC_CLIENT_ID=watchworks`).
+  lokalnie `APP_URL=http://localhost:3500`, `OIDC_ISSUER=http://localhost:3100/oidc`, `OIDC_CLIENT_ID=cyberworks`).
 - **E-mail lokalnie**: Mailpit z konfiguracji mikroapps/Bookworks już działa na tej maszynie (SMTP `localhost:54325`,
   podgląd http://localhost:54326) – `docker-compose.yml` go nie uruchamia.
 - **Pierwsze zdarzenia**: w panelu „Źródła” dodaj źródło; okno z kluczem pokazuje gotowe polecenie `curl`
@@ -89,7 +89,7 @@ Polecenia:
 
 **Testy** korzystają z osobnej bazy: `TEST_DATABASE_URL`, a bez niej `<baza z DATABASE_URL>_test`. Baza jest tworzona
 i migrowana automatycznie (`src/test/global-setup.ts`); pliki testów biegną po kolei. Kilku agentów równolegle → każdy
-z własną bazą (`…/watchworks_test_<agent>`).
+z własną bazą (`…/cyberworks_test_<agent>`).
 
 ## Zmienne środowiskowe
 
@@ -104,29 +104,29 @@ repozytorium), na produkcji w zmiennych Railway. Sekretów nie commitujemy.
 | Szyfrowanie | `CREDENTIALS_KEY` – 32 bajty base64 (sesje, pieczętowane ciasteczka logowania) |
 | Logowanie (OIDC) | `APP_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`; opcjonalnie `MIKROAPPS_URL`, `OIDC_REDIRECT_URI`, `OIDC_POST_LOGOUT_REDIRECT_URI` |
 | Adres klienta | `TRUSTED_PROXY_HOPS` – liczba zaufanych pośredników dopisujących się do `X-Forwarded-For` (0 = brak; na produkcji ustaw zawsze) |
-| Dostęp do panelu | `WATCHWORKS_ORGANIZATION_ID`, `WATCHWORKS_BOOTSTRAP_SUBJECT` |
-| Powiadomienia | `WATCHWORKS_PUBLIC_URL` (linki w e-mailach i SMS, domyślnie `APP_URL`), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `SMSAPI_TOKEN`, `SMSAPI_SENDER` |
+| Dostęp do panelu | `CYBERWORKS_ORGANIZATION_ID`, `CYBERWORKS_BOOTSTRAP_SUBJECT` |
+| Powiadomienia | `CYBERWORKS_PUBLIC_URL` (linki w e-mailach i SMS, domyślnie `APP_URL`), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `SMSAPI_TOKEN`, `SMSAPI_SENDER` |
 
 Web i worker korzystają z tego samego `.env` / tych samych zmiennych. Worker **nie wystartuje** (kod wyjścia 1,
 komunikat z nazwami brakujących zmiennych, bez wartości) bez: `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM`, adresu do linków
-(`WATCHWORKS_PUBLIC_URL` / `APP_URL`), `SMTP_PASS` gdy ustawiono `SMTP_USER`, oraz `SMSAPI_TOKEN`, gdy którykolwiek
+(`CYBERWORKS_PUBLIC_URL` / `APP_URL`), `SMTP_PASS` gdy ustawiono `SMTP_USER`, oraz `SMSAPI_TOKEN`, gdy którykolwiek
 odbiorca ma włączone SMS. Lokalnie wystarczy wspólny Mailpit (`SMTP_HOST=localhost`, `SMTP_PORT=54325`).
 
 ## Dostęp do panelu i operatorzy
 
-Uwierzytelnia portal mikroapps (OIDC, `openid-client`), o dostępie decyduje WatchWorks
+Uwierzytelnia portal mikroapps (OIDC, `openid-client`), o dostępie decyduje CyberWorks
 (`src/server/auth/operators.ts`). Wejść może tylko ktoś, kto spełnia **oba** warunki:
 
-1. firma logowania (`organization.id` z tokenu ID) to `WATCHWORKS_ORGANIZATION_ID`, **oraz**
+1. firma logowania (`organization.id` z tokenu ID) to `CYBERWORKS_ORGANIZATION_ID`, **oraz**
 2. jego `sub` (identyfikator konta w portalu – nigdy e-mail) jest w tabeli `operators`.
 
 Jest jedna rola – każdy operator ma te same prawa. Logowania do panelu (`panel.login`), odmowy
 (`auth.login.failure`) i zmiany w panelu (`panel.setting.changed`) są zapisywane jako zdarzenia własnego źródła
-`watchworks`.
+`cyberworks`.
 
-**Pierwszy operator**: dopóki tabela `operators` jest pusta, osoba o `sub` = `WATCHWORKS_BOOTSTRAP_SUBJECT`
+**Pierwszy operator**: dopóki tabela `operators` jest pusta, osoba o `sub` = `CYBERWORKS_BOOTSTRAP_SUBJECT`
 (z właściwej firmy) zostaje wpuszczona i dopisana jako pierwszy operator. Gdy pierwszy operator już istnieje,
-**wyczyść `WATCHWORKS_BOOTSTRAP_SUBJECT`** (pusta wartość w `.env` / usuń zmienną w Railway). Potem listą zarządza się
+**wyczyść `CYBERWORKS_BOOTSTRAP_SUBJECT`** (pusta wartość w `.env` / usuń zmienną w Railway). Potem listą zarządza się
 z linii komend:
 
 ```bash
@@ -140,26 +140,26 @@ z `DATABASE_URL` ustawionym na publiczny adres bazy Railway.
 
 ## Rejestracja w portalu mikroapps (właściciel)
 
-Tych kroków nie wykonuje kod WatchWorks – robi je właściciel, raz na środowisko:
+Tych kroków nie wykonuje kod CyberWorks – robi je właściciel, raz na środowisko:
 
 1. **Rejestracja klienta OIDC** w repozytorium portalu (`/Users/konrad/Projects/microapps`, kontrakt:
    `docs/integration-guide.md` tam):
 
    ```bash
-   pnpm apps:upsert --key watchworks --name WatchWorks \
-     --launch-url https://<host-watchworks>/ \
-     --redirect-uri https://<host-watchworks>/api/auth/callback \
-     --post-logout-redirect-uri https://<host-watchworks>/ \
-     --backchannel-logout-uri https://<host-watchworks>/api/auth/backchannel-logout
+   pnpm apps:upsert --key cyberworks --name CyberWorks \
+     --launch-url https://<host-cyberworks>/ \
+     --redirect-uri https://<host-cyberworks>/api/auth/callback \
+     --post-logout-redirect-uri https://<host-cyberworks>/ \
+     --backchannel-logout-uri https://<host-cyberworks>/api/auth/backchannel-logout
    ```
 
-   Sekret klienta jest wypisany **raz** → `OIDC_CLIENT_SECRET` w zmiennych WatchWorks. Lokalnie host to
-   `http://localhost:3500`. WatchWorks nie przyjmuje webhooków portalu (bez `--webhook-url`).
-2. **Wewnętrzna firma**: utwórz w portalu firmę zespołu (albo użyj istniejącej) i włącz WatchWorks **tylko dla niej**.
-   Jej identyfikator (UUID) → `WATCHWORKS_ORGANIZATION_ID`. Ukrycie WatchWorks w katalogu aplikacji dla innych firm
+   Sekret klienta jest wypisany **raz** → `OIDC_CLIENT_SECRET` w zmiennych CyberWorks. Lokalnie host to
+   `http://localhost:3500`. CyberWorks nie przyjmuje webhooków portalu (bez `--webhook-url`).
+2. **Wewnętrzna firma**: utwórz w portalu firmę zespołu (albo użyj istniejącej) i włącz CyberWorks **tylko dla niej**.
+   Jej identyfikator (UUID) → `CYBERWORKS_ORGANIZATION_ID`. Ukrycie CyberWorks w katalogu aplikacji dla innych firm
    to zmiana po stronie portalu (plan 2).
-3. **Zmienne OIDC** w WatchWorks: `APP_URL`, `OIDC_ISSUER` (np. `https://<host-portalu>/oidc`), `OIDC_CLIENT_ID`
-   (`watchworks`), `OIDC_CLIENT_SECRET`, oraz `WATCHWORKS_BOOTSTRAP_SUBJECT` = `sub` pierwszego operatora.
+3. **Zmienne OIDC** w CyberWorks: `APP_URL`, `OIDC_ISSUER` (np. `https://<host-portalu>/oidc`), `OIDC_CLIENT_ID`
+   (`cyberworks`), `OIDC_CLIENT_SECRET`, oraz `CYBERWORKS_BOOTSTRAP_SUBJECT` = `sub` pierwszego operatora.
 4. Zaloguj się jako pierwszy operator, dodaj pozostałych (`pnpm operators add`), odbiorców powiadomień
    (panel → Ustawienia) i źródła (panel → Źródła).
 
@@ -198,7 +198,7 @@ przechowywanymi zdarzeniami zostają, więc szczegóły alarmu pokazują je dale
 
 ## Pilnowanie samej centrali
 
-Alarmy WatchWorks nie powiedzą, że WatchWorks nie działa. Do tego służy publiczny endpoint zdrowia
+Alarmy CyberWorks nie powiedzą, że CyberWorks nie działa. Do tego służy publiczny endpoint zdrowia
 (`src/app/api/health/route.ts`):
 
 ```
@@ -222,7 +222,7 @@ GET /api/health
 Odpowiedź nie zawiera żadnych danych ani treści błędów, ma `Cache-Control: no-store`.
 
 **Monitor zewnętrzny (dead man's switch)**: skieruj sprawdzenie HTTP zewnętrznej usługi (np. Healthchecks.io albo
-Better Stack Uptime) na `https://<host-watchworks>/api/health` co **1–5 minut** i alarmuj (e-mail / SMS z tej
+Better Stack Uptime) na `https://<host-cyberworks>/api/health` co **1–5 minut** i alarmuj (e-mail / SMS z tej
 usługi) przy **każdym kodzie innym niż 200 albo braku odpowiedzi** (timeout). Kod `503` z `"rules":"fail"` oznacza
 zwykle, że worker nie działa. Po świeżym wdrożeniu endpoint zwraca `503`, dopóki pierwszy `rules.run` się nie skończy
 (około minuty) – i dopóki w panelu nie ma odbiorcy e-maili.
@@ -270,6 +270,6 @@ Projekt w obszarze roboczym Railway „Konrad Milewski's Projects”, region **E
 - Po wdrożeniu: monitor zewnętrzny na `/api/health` ([wyżej](#pilnowanie-samej-centrali)), rejestracja w portalu
   ([wyżej](#rejestracja-w-portalu-mikroapps-właściciel)).
 
-Do zrobienia przez właściciela (nie jest częścią kodu): rejestracja `watchworks` w portalu (`pnpm apps:upsert`),
+Do zrobienia przez właściciela (nie jest częścią kodu): rejestracja `cyberworks` w portalu (`pnpm apps:upsert`),
 utworzenie wewnętrznej firmy i włączenie w niej aplikacji, utworzenie usług Railway (web, worker, Postgres) z
 zmiennymi, pliki GeoIP, monitor zewnętrzny.

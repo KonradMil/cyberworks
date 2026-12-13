@@ -7,7 +7,7 @@ import type { Identity } from "./claims";
 import { addOperator, listOperators, removeOperator, resolveOperatorAccess } from "./operators";
 import { createSession } from "./service";
 
-const ORG = process.env.WATCHWORKS_ORGANIZATION_ID!;
+const ORG = process.env.CYBERWORKS_ORGANIZATION_ID!;
 const BOOTSTRAP = `bootstrap-${randomUUID()}`;
 
 function identity(over: Partial<Omit<Identity, "organization">> & { organizationId?: string } = {}): Identity {
@@ -23,10 +23,10 @@ function identity(over: Partial<Omit<Identity, "organization">> & { organization
 
 beforeEach(async () => {
   await db.delete(operators);
-  process.env.WATCHWORKS_BOOTSTRAP_SUBJECT = BOOTSTRAP;
+  process.env.CYBERWORKS_BOOTSTRAP_SUBJECT = BOOTSTRAP;
 });
 afterEach(() => {
-  delete process.env.WATCHWORKS_BOOTSTRAP_SUBJECT;
+  delete process.env.CYBERWORKS_BOOTSTRAP_SUBJECT;
 });
 afterAll(async () => {
   await db.delete(operators);
@@ -76,7 +76,7 @@ describe("resolveOperatorAccess", () => {
   });
 
   it("without a bootstrap subject nobody gets in on an empty table", async () => {
-    delete process.env.WATCHWORKS_BOOTSTRAP_SUBJECT;
+    delete process.env.CYBERWORKS_BOOTSTRAP_SUBJECT;
     expect(await resolveOperatorAccess(identity({ sub: BOOTSTRAP }))).toEqual({ ok: false, reason: "not_operator" });
   });
 });

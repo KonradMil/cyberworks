@@ -9,7 +9,7 @@ export function cookieBaseFor(nodeEnv: string | undefined = process.env.NODE_ENV
 
 export const cookieBase = cookieBaseFor();
 
-/** The `ww_session` cookie: the base attributes, site-wide, until the session's expiry. */
+/** The `cw_session` cookie: the base attributes, site-wide, until the session's expiry. */
 export function sessionCookieOptions(expiresAt: Date, nodeEnv: string | undefined = process.env.NODE_ENV) {
   return { ...cookieBaseFor(nodeEnv), path: "/", expires: expiresAt };
 }

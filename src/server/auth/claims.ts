@@ -1,6 +1,6 @@
 /**
- * The identity WatchWorks takes from a (validated) mikroapps ID token: `sub`, `sid`, display name and the company of
- * this sign-in. Everything else (e-mail included) is ignored – WatchWorks never stores e-mails.
+ * The identity CyberWorks takes from a (validated) mikroapps ID token: `sub`, `sid`, display name and the company of
+ * this sign-in. Everything else (e-mail included) is ignored – CyberWorks never stores e-mails.
  */
 import { z } from "zod";
 import { ORGANIZATION_CLAIM } from "./oidc";

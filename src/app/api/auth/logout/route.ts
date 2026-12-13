@@ -1,6 +1,6 @@
 /**
  * POST /api/auth/logout – ends the local session, then RP-initiated logout at the portal (`end_session_endpoint`
- * with the last ID token as `id_token_hint`); the portal asks "everywhere or only WatchWorks" and returns to
+ * with the last ID token as `id_token_hint`); the portal asks "everywhere or only CyberWorks" and returns to
  * {APP_URL}/. Also used from the "no access" page (no local session – the ID token comes from its short cookie).
  * POST only + same-origin check: a cross-site page cannot log the user out.
  */

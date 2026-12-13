@@ -68,10 +68,10 @@ export interface NotifyResult {
   sms: number;
 }
 
-/** `WATCHWORKS_PUBLIC_URL` (falls back to `APP_URL`), without a trailing slash. */
+/** `CYBERWORKS_PUBLIC_URL` (falls back to `APP_URL`), without a trailing slash. */
 export function publicUrl(env: NodeJS.ProcessEnv = process.env): string {
-  const url = (env.WATCHWORKS_PUBLIC_URL?.trim() || env.APP_URL?.trim() || "").replace(/\/+$/, "");
-  if (!url) throw new Error("WATCHWORKS_PUBLIC_URL is not set");
+  const url = (env.CYBERWORKS_PUBLIC_URL?.trim() || env.APP_URL?.trim() || "").replace(/\/+$/, "");
+  if (!url) throw new Error("CYBERWORKS_PUBLIC_URL is not set");
   return url;
 }
 
@@ -90,7 +90,7 @@ function oneLine(s: string): string {
 }
 
 /**
- * `WatchWorks: <title>. <url>` in pure GSM-7 within one SMS (160 septets): the title is transliterated and, when
+ * `CyberWorks: <title>. <url>` in pure GSM-7 within one SMS (160 septets): the title is transliterated and, when
  * needed, shortened with `...`; the URL is never cut.
  */
 export function buildSmsText(title: string, url: string): string {

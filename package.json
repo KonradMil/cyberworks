@@ -1,5 +1,5 @@
 {
-  "name": "watchworks",
+  "name": "cyberworks",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -16,7 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "db:up": "docker compose up -d db",
+    "db:up": "docker compose up -d cyberworks-db",
     "db:down": "docker compose down",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts"

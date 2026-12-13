@@ -15,16 +15,16 @@ export function createDb(url: string, options: postgres.Options<{}> = {}) {
   return { db, client };
 }
 
-const globalForDb = globalThis as unknown as { __watchworksDb?: ReturnType<typeof createDb> };
+const globalForDb = globalThis as unknown as { __cyberworksDb?: ReturnType<typeof createDb> };
 
 function getInstance() {
-  if (!globalForDb.__watchworksDb) {
+  if (!globalForDb.__cyberworksDb) {
     const url = process.env.DATABASE_URL;
     if (!url) throw new Error("DATABASE_URL is not set");
     // Cached on globalThis so Next.js dev hot-reload does not open new pools.
-    globalForDb.__watchworksDb = createDb(url);
+    globalForDb.__cyberworksDb = createDb(url);
   }
-  return globalForDb.__watchworksDb;
+  return globalForDb.__cyberworksDb;
 }
 
 /** Lazily-initialised root db. */
@@ -37,8 +37,8 @@ export const db: Database = new Proxy({} as Database, {
 });
 
 export async function closeDb() {
-  if (globalForDb.__watchworksDb) {
-    await globalForDb.__watchworksDb.client.end();
-    globalForDb.__watchworksDb = undefined;
+  if (globalForDb.__cyberworksDb) {
+    await globalForDb.__cyberworksDb.client.end();
+    globalForDb.__cyberworksDb = undefined;
   }
 }

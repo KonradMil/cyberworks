@@ -99,7 +99,7 @@ describe("sources", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const { key, sourceId } = result.data;
-    expect(key).toMatch(/^ww_/);
+    expect(key).toMatch(/^cw_/);
     expect((await authenticateKey(`Bearer ${key}`, new Date()))?.id).toBe(sourceId);
 
     const detail = await getSource(sourceId);
@@ -123,7 +123,7 @@ describe("sources", () => {
       error: t.panel.errors.sourceNameTaken,
       fields: ["name"],
     });
-    expect(await actions.createSourceAction({ name: "WatchWorks", kind: "app", environment: "production", expectedIntervalSeconds: 60 })).toMatchObject({
+    expect(await actions.createSourceAction({ name: "CyberWorks", kind: "app", environment: "production", expectedIntervalSeconds: 60 })).toMatchObject({
       ok: false,
       error: t.panel.errors.sourceNameReserved,
     });

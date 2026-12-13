@@ -37,7 +37,7 @@ describe("POST /api/ingest/events", () => {
     let res = await postEvents(request("/api/ingest/events", null, { events: [valid()] }));
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ error: "unauthorized" });
-    res = await postEvents(request("/api/ingest/events", `ww_${"A".repeat(43)}`, { events: [valid()] }));
+    res = await postEvents(request("/api/ingest/events", `cw_${"A".repeat(43)}`, { events: [valid()] }));
     expect(res.status).toBe(401);
   });
 

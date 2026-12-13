@@ -3,7 +3,7 @@
  * in-memory transport for tests). Plain mail only: text + minimal HTML, no tracking pixels, no remote assets.
  *
  * Environment: `SMTP_HOST`, `SMTP_PORT` (default 587), `SMTP_USER` / `SMTP_PASS` (optional), `MAIL_FROM`
- * (e.g. `WatchWorks <no-reply@…>`). Tests inject a transport (`setEmailTransport(createMemoryTransport())`).
+ * (e.g. `CyberWorks <no-reply@…>`). Tests inject a transport (`setEmailTransport(createMemoryTransport())`).
  * The SMTP password is never logged: only the SMTP server's error text is kept.
  */
 import { createTransport } from "nodemailer";
@@ -198,29 +198,29 @@ export class EmailNotConfiguredError extends EmailTransportError {
   }
 }
 
-const g = globalThis as unknown as { __watchworksMailer?: EmailTransport };
+const g = globalThis as unknown as { __cyberworksMailer?: EmailTransport };
 
 export function setEmailTransport(transport: EmailTransport | undefined): void {
-  g.__watchworksMailer = transport;
+  g.__cyberworksMailer = transport;
 }
 
 export function getEmailTransport(env: NodeJS.ProcessEnv = process.env): EmailTransport {
-  if (!g.__watchworksMailer) {
+  if (!g.__cyberworksMailer) {
     const host = env.SMTP_HOST?.trim();
     if (!host) throw new EmailNotConfiguredError();
     const user = env.SMTP_USER?.trim();
-    g.__watchworksMailer = createSmtpTransport({
+    g.__cyberworksMailer = createSmtpTransport({
       host,
       port: Number(env.SMTP_PORT ?? 587),
       ...(user ? { auth: { user, pass: env.SMTP_PASS ?? "" } } : {}),
     });
   }
-  return g.__watchworksMailer;
+  return g.__cyberworksMailer;
 }
 
 /** `MAIL_FROM` parsed (`Name <address>` or a bare address). */
 export function mailFrom(env: NodeJS.ProcessEnv = process.env): EmailAddress {
-  const raw = env.MAIL_FROM?.trim() || "WatchWorks <no-reply@watchworks.local>";
+  const raw = env.MAIL_FROM?.trim() || "CyberWorks <no-reply@cyberworks.local>";
   const m = /^(.*)<([^>]+)>\s*$/.exec(raw);
   return m ? { name: m[1]!.trim().replace(/^"|"$/g, "") || undefined, address: m[2]!.trim() } : { address: raw };
 }
@@ -242,7 +242,7 @@ export function escapeHtml(s: string): string {
 
 /**
  * Minimal HTML version of a plain-text mail: every line escaped, blank lines split paragraphs. Only URLs inside our
- * own panel (`linkBase`, i.e. WATCHWORKS_PUBLIC_URL) become links; any other URL – which may come from an attacker
+ * own panel (`linkBase`, i.e. CYBERWORKS_PUBLIC_URL) become links; any other URL – which may come from an attacker
  * through an alert title, reason or source name – stays plain, escaped text. No images, no tracking.
  */
 export function textToHtml(text: string, linkBase?: string): string {

@@ -14,7 +14,7 @@ import { SESSION_POLICY, validateSessionToken } from "./service";
 import { completeSignIn, LOGIN_COOKIE, startSignIn, unsealDenied, type StartSignInInput } from "./sign-in";
 import { unseal } from "./tokens";
 
-const ORG = process.env.WATCHWORKS_ORGANIZATION_ID!;
+const ORG = process.env.CYBERWORKS_ORGANIZATION_ID!;
 let issuer: FakeIssuer;
 let oidc: ReturnType<FakeIssuer["client"]>;
 
@@ -24,7 +24,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await db.delete(operators);
-  delete process.env.WATCHWORKS_BOOTSTRAP_SUBJECT;
+  delete process.env.CYBERWORKS_BOOTSTRAP_SUBJECT;
 });
 afterAll(async () => {
   await db.delete(operators);
@@ -55,8 +55,8 @@ describe("authorization request", () => {
     const { url, cookieValue } = await startSignIn(oidc, { returnTo: "/alarmy?stan=open" });
     const p = url.searchParams;
     expect(`${url.origin}${url.pathname}`).toBe(`${ISSUER}/auth`);
-    expect(p.get("client_id")).toBe("watchworks");
-    expect(p.get("redirect_uri")).toBe("https://watchworks.test/api/auth/callback");
+    expect(p.get("client_id")).toBe("cyberworks");
+    expect(p.get("redirect_uri")).toBe("https://cyberworks.test/api/auth/callback");
     expect(p.get("scope")).toBe("openid profile organization");
     expect(p.get("code_challenge_method")).toBe("S256");
     expect(cookieValue).not.toContain(p.get("state"));
@@ -65,7 +65,7 @@ describe("authorization request", () => {
 });
 
 describe("callback", () => {
-  it("an operator of our company signs in: session, `ww_session` context and a `panel.login` event", async () => {
+  it("an operator of our company signs in: session, `cw_session` context and a `panel.login` event", async () => {
     const user = teamUser({ name: "Ola Operatorka" });
     await addOperator(user.sub, "Ola");
     const out = await signIn(user, {}, { returnTo: "/zdarzenia" });
@@ -92,9 +92,9 @@ describe("callback", () => {
     expect(JSON.stringify(stored[0])).not.toContain(user.email);
   });
 
-  it("the internal source is `watchworks` (app, production) and has no ingest key", async () => {
+  it("the internal source is `cyberworks` (app, production) and has no ingest key", async () => {
     const source = await ensureInternalSource();
-    expect(source).toMatchObject({ name: "watchworks", kind: "app", environment: "production" });
+    expect(source).toMatchObject({ name: "cyberworks", kind: "app", environment: "production" });
     expect((await ensureInternalSource()).id).toBe(source.id);
   });
 
@@ -128,11 +128,11 @@ describe("callback", () => {
 
   it("bootstrap: the bootstrap subject signs in on an empty list and becomes the first operator", async () => {
     const user = teamUser({ name: "Konrad" });
-    process.env.WATCHWORKS_BOOTSTRAP_SUBJECT = user.sub;
+    process.env.CYBERWORKS_BOOTSTRAP_SUBJECT = user.sub;
     expect((await signIn(user)).kind).toBe("signed_in");
     expect(await db.select().from(operators)).toMatchObject([{ subject: user.sub, name: "Konrad" }]);
     // Once a row exists, another bootstrap-looking sign-in is just "not an operator".
-    process.env.WATCHWORKS_BOOTSTRAP_SUBJECT = "someone-else";
+    process.env.CYBERWORKS_BOOTSTRAP_SUBJECT = "someone-else";
     expect((await signIn(teamUser({ sub: "someone-else" }))).kind).toBe("denied");
   });
 
@@ -170,13 +170,13 @@ describe("session lifetime", () => {
     expect(await validateSessionToken(token, { oidc })).toBeNull();
   });
 
-  it("a changed WATCHWORKS_ORGANIZATION_ID invalidates existing sessions", async () => {
+  it("a changed CYBERWORKS_ORGANIZATION_ID invalidates existing sessions", async () => {
     const { token } = await signedIn();
-    process.env.WATCHWORKS_ORGANIZATION_ID = randomUUID();
+    process.env.CYBERWORKS_ORGANIZATION_ID = randomUUID();
     try {
       expect(await validateSessionToken(token, { oidc })).toBeNull();
     } finally {
-      process.env.WATCHWORKS_ORGANIZATION_ID = ORG;
+      process.env.CYBERWORKS_ORGANIZATION_ID = ORG;
     }
     expect(await validateSessionToken(token, { oidc })).not.toBeNull();
   });

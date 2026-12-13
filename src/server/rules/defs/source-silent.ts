@@ -1,6 +1,6 @@
 /**
  * Spec §8: a source has not reported (heartbeat or any authenticated ingest, both set `lastSeenAt`) for more than
- * 3× its `expectedIntervalSeconds`. Disabled sources, sources never seen and WatchWorks' own source are skipped.
+ * 3× its `expectedIntervalSeconds`. Disabled sources, sources never seen and CyberWorks' own source are skipped.
  */
 import { z } from "zod";
 import { t } from "@/i18n";

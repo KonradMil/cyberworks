@@ -9,9 +9,9 @@ import { exportJWK, generateKeyPair, SignJWT, type JWK, type CryptoKey } from "j
 import { OidcClient } from "@/server/auth/oidc";
 
 export const ISSUER = "https://portal.test/oidc";
-export const CLIENT_ID = "watchworks";
+export const CLIENT_ID = "cyberworks";
 export const CLIENT_SECRET = "test-client-secret-0123456789abcdefghijklmn";
-export const APP_URL = "https://watchworks.test";
+export const APP_URL = "https://cyberworks.test";
 export const ORG_CLAIM = "https://mikroapps.pl/claims/organization";
 
 export interface PortalUser {

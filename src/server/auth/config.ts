@@ -2,7 +2,7 @@
  * Sign-in configuration (mikroapps OpenID Connect provider) from the environment.
  *
  *   OIDC_ISSUER         e.g. http://localhost:3100/oidc (discovery: {issuer}/.well-known/openid-configuration)
- *   OIDC_CLIENT_ID      watchworks
+ *   OIDC_CLIENT_ID      cyberworks
  *   OIDC_CLIENT_SECRET  from the portal operator (`pnpm apps:upsert` there)
  *   APP_URL             this app's public base URL – redirect URI = {APP_URL}/api/auth/callback,
  *                       post-logout redirect URI = {APP_URL}/
@@ -11,8 +11,8 @@
  *                       optional overrides (absolute URLs) when the registered URIs are not derived from APP_URL.
  *
  * Panel access (operators.ts):
- *   WATCHWORKS_ORGANIZATION_ID    the mikroapps company of our team; the ID token's organization must be this one
- *   WATCHWORKS_BOOTSTRAP_SUBJECT  `sub` admitted as the first operator while the `operators` table is empty
+ *   CYBERWORKS_ORGANIZATION_ID    the mikroapps company of our team; the ID token's organization must be this one
+ *   CYBERWORKS_BOOTSTRAP_SUBJECT  `sub` admitted as the first operator while the `operators` table is empty
  */
 export interface AuthConfig {
   issuer: string;
@@ -64,7 +64,7 @@ export function portalUrlFromEnv(env: NodeJS.ProcessEnv = process.env): string {
   return url.toString().replace(/\/+$/, "");
 }
 
-/** Portal pages WatchWorks links to (paths documented in the portal README). */
+/** Portal pages CyberWorks links to (paths documented in the portal README). */
 export const PORTAL_PATHS = {
   home: "/",
   account: "/konto",
@@ -81,7 +81,7 @@ export function operatorAccessConfigFromEnv(env: NodeJS.ProcessEnv = process.env
   bootstrapSubject: string | null;
 } {
   return {
-    organizationId: required(env, "WATCHWORKS_ORGANIZATION_ID"),
-    bootstrapSubject: env.WATCHWORKS_BOOTSTRAP_SUBJECT?.trim() || null,
+    organizationId: required(env, "CYBERWORKS_ORGANIZATION_ID"),
+    bootstrapSubject: env.CYBERWORKS_BOOTSTRAP_SUBJECT?.trim() || null,
   };
 }

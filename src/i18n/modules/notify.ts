@@ -16,7 +16,7 @@ export const notify = {
     closed: "zamknięty",
   },
   alertEmail: {
-    subject: (v: { severity: string; title: string }) => `[WatchWorks] ${v.severity}: ${v.title}`,
+    subject: (v: { severity: string; title: string }) => `[CyberWorks] ${v.severity}: ${v.title}`,
     body: (v: {
       title: string;
       severity: string;
@@ -28,7 +28,7 @@ export const notify = {
       url: string;
     }) =>
       [
-        `Alarm WatchWorks: ${v.title}`,
+        `Alarm CyberWorks: ${v.title}`,
         "",
         `Ważność: ${v.severity}`,
         `Stan: ${v.state}`,
@@ -39,17 +39,17 @@ export const notify = {
         "",
         `Szczegóły w panelu: ${v.url}`,
         "",
-        "Wiadomość wysłana automatycznie przez WatchWorks. Odbiorców powiadomień ustawia się w panelu (Ustawienia).",
+        "Wiadomość wysłana automatycznie przez CyberWorks. Odbiorców powiadomień ustawia się w panelu (Ustawienia).",
       ].join("\n"),
   },
   /** Before GSM-7 transliteration and title truncation (the URL is never cut). */
   sms: {
-    prefix: "WatchWorks: ",
+    prefix: "CyberWorks: ",
     separator: ". ",
   },
   digest: {
-    subject: (v: { date: string }) => `[WatchWorks] Podsumowanie z ${v.date}`,
-    intro: (v: { from: string; to: string }) => `Podsumowanie WatchWorks za okres ${v.from} – ${v.to} (czas polski).`,
+    subject: (v: { date: string }) => `[CyberWorks] Podsumowanie z ${v.date}`,
+    intro: (v: { from: string; to: string }) => `Podsumowanie CyberWorks za okres ${v.from} – ${v.to} (czas polski).`,
     openHeading: (v: { count: number }) => `Otwarte alarmy (liczba: ${v.count}):`,
     newHeading: (v: { count: number }) => `Nowe alarmy w tym okresie (liczba: ${v.count}):`,
     silentHeading: (v: { count: number }) => `Milczące źródła (liczba: ${v.count}):`,
@@ -62,6 +62,6 @@ export const notify = {
       `- ${v.ip} – błędy 4xx: ${v.errors}, żądania: ${v.requests}`,
     more: (v: { count: number }) => `- … i kolejne (liczba: ${v.count}) – pełna lista w panelu`,
     panel: (v: { url: string }) => `Panel: ${v.url}`,
-    footer: "Wiadomość wysłana automatycznie przez WatchWorks. Odbiorców podsumowania ustawia się w panelu (Ustawienia).",
+    footer: "Wiadomość wysłana automatycznie przez CyberWorks. Odbiorców podsumowania ustawia się w panelu (Ustawienia).",
   },
 } as const;

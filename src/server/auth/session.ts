@@ -16,10 +16,10 @@ import { type SessionContext, validateSessionToken } from "./service";
 
 export type { SessionContext } from "./service";
 
-export const SESSION_COOKIE = "ww_session";
+export const SESSION_COOKIE = "cw_session";
 
 /** Request header set by `src/proxy.ts` with the requested path (+ query) – the `returnTo` of a sign-in. */
-export const REQUEST_PATH_HEADER = "x-ww-request-path";
+export const REQUEST_PATH_HEADER = "x-cw-request-path";
 
 /** `state` the portal hands back after RP-initiated logout (oidc.ts `endSessionUrl`). */
 export const SIGNED_OUT_STATE = "wylogowano";
@@ -43,7 +43,7 @@ export function signInUrl(returnTo?: string): string {
  * otherwise into the sign-in flow, back to `path` afterwards.
  */
 export function unauthenticatedRedirect(path: string | null | undefined): string {
-  const url = URL.parse(path ?? "/", "http://watchworks.invalid");
+  const url = URL.parse(path ?? "/", "http://cyberworks.invalid");
   if (url && url.pathname === "/" && (url.searchParams.get("state") === SIGNED_OUT_STATE || url.searchParams.has(SIGNED_OUT_STATE))) {
     return "/wylogowano";
   }

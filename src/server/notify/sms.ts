@@ -398,16 +398,16 @@ export function createSmsApiClient(options: SmsApiClientOptions): SmsSender {
 // ---------------------------------------------------------------------------------------------------------------
 // Process-wide sender
 
-const g = globalThis as unknown as { __watchworksSms?: SmsSender };
+const g = globalThis as unknown as { __cyberworksSms?: SmsSender };
 
 export function setSmsSender(sender: SmsSender | undefined): void {
-  g.__watchworksSms = sender;
+  g.__cyberworksSms = sender;
 }
 
 /** The configured sender; throws {@link SmsNotConfiguredError} without `SMSAPI_TOKEN`. */
 export function getSmsSender(env: NodeJS.ProcessEnv = process.env): SmsSender {
-  g.__watchworksSms ??= createSmsApiClient({ token: env.SMSAPI_TOKEN ?? "" });
-  return g.__watchworksSms;
+  g.__cyberworksSms ??= createSmsApiClient({ token: env.SMSAPI_TOKEN ?? "" });
+  return g.__cyberworksSms;
 }
 
 /** `SMSAPI_SENDER` (empty = account default). */

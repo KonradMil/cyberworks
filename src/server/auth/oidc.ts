@@ -17,7 +17,7 @@ export const SCOPE = "openid profile organization";
 export const BACKCHANNEL_LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout";
 
 const DISCOVERY_TTL_MS = 60 * 60 * 1000;
-/** Per-request timeout towards the portal (seconds) – a hanging portal must not hang WatchWorks pages. */
+/** Per-request timeout towards the portal (seconds) – a hanging portal must not hang CyberWorks pages. */
 const HTTP_TIMEOUT_S = 5;
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -198,10 +198,10 @@ export function isPortalUnavailable(err: unknown): boolean {
   return err instanceof TypeError || (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError"));
 }
 
-const g = globalThis as unknown as { __watchworksOidc?: OidcClient };
+const g = globalThis as unknown as { __cyberworksOidc?: OidcClient };
 
 /** The app's client, configured from the environment (lazy: `next build` does not need the variables). */
 export function getOidcClient(): OidcClient {
-  g.__watchworksOidc ??= new OidcClient(authConfigFromEnv());
-  return g.__watchworksOidc;
+  g.__cyberworksOidc ??= new OidcClient(authConfigFromEnv());
+  return g.__cyberworksOidc;
 }

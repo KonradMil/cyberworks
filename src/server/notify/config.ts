@@ -16,7 +16,7 @@ const set = (v: string | undefined) => v !== undefined && v.trim() !== "";
 /** Names of missing notification variables (empty = complete). The public URL may come from `APP_URL`. */
 export function missingNotifyEnv(env: Record<string, string | undefined>, options: NotifyEnvOptions): string[] {
   const missing: string[] = [];
-  if (!set(env.WATCHWORKS_PUBLIC_URL) && !set(env.APP_URL)) missing.push("WATCHWORKS_PUBLIC_URL");
+  if (!set(env.CYBERWORKS_PUBLIC_URL) && !set(env.APP_URL)) missing.push("CYBERWORKS_PUBLIC_URL");
   if (!set(env.SMTP_HOST)) missing.push("SMTP_HOST");
   if (!set(env.SMTP_PORT)) missing.push("SMTP_PORT");
   if (set(env.SMTP_USER) && !set(env.SMTP_PASS)) missing.push("SMTP_PASS");

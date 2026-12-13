@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { publicUrl } from "@/server/notify/alerts";
 
 /**
- * Base URL sources send to (install snippets): `WATCHWORKS_PUBLIC_URL` / `APP_URL`; without them (local dev) the
+ * Base URL sources send to (install snippets): `CYBERWORKS_PUBLIC_URL` / `APP_URL`; without them (local dev) the
  * host of the current request.
  */
 export async function ingestBaseUrl(): Promise<string> {

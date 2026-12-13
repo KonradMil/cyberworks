@@ -11,16 +11,16 @@ afterAll(() => closeDb());
 const HOUR = 60 * 60 * 1000;
 
 describe("source keys (pure)", () => {
-  it("generates ww_ + 43 base64url chars from 32 random bytes", () => {
+  it("generates cw_ + 43 base64url chars from 32 random bytes", () => {
     const a = generateKey();
     const b = generateKey();
-    expect(a).toMatch(/^ww_[A-Za-z0-9_-]{43}$/);
+    expect(a).toMatch(/^cw_[A-Za-z0-9_-]{43}$/);
     expect(KEY_PATTERN.test(a)).toBe(true);
     expect(a).not.toBe(b);
   });
 
   it("hashes to sha256 hex", () => {
-    expect(hashKey("ww_x")).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashKey("cw_x")).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("parses only well-formed Bearer headers", () => {
@@ -31,7 +31,7 @@ describe("source keys (pure)", () => {
     expect(parseBearer(key)).toBeNull();
     expect(parseBearer(`Bearer ${key}x`)).toBeNull();
     expect(parseBearer(`Bearer ${key.slice(0, -1)}`)).toBeNull();
-    expect(parseBearer(`Bearer ww_${"a".repeat(42)}=`)).toBeNull();
+    expect(parseBearer(`Bearer cw_${"a".repeat(42)}=`)).toBeNull();
   });
 });
 

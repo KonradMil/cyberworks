@@ -1,5 +1,5 @@
 /**
- * Operator changes made in the panel are recorded as `panel.setting.changed` events of WatchWorks' own source
+ * Operator changes made in the panel are recorded as `panel.setting.changed` events of CyberWorks' own source
  * (spec §11), with the operator's `sub` as the actor. Attributes hold only the action name and ids – never keys,
  * phone numbers, e-mail addresses, notes or reasons.
  */

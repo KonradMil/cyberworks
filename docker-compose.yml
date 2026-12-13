@@ -1,18 +1,21 @@
-# Local infrastructure for WatchWorks: Postgres 17 on localhost:54338 (user/password/db: watchworks).
+# Local infrastructure for CyberWorks: Postgres 17 on localhost:54338 (user/password/db: cyberworks).
 # Mailpit is NOT started here: the one from the mikroapps/Bookworks setup already runs on this machine
 # (SMTP localhost:54325, UI http://localhost:54326).
-# WATCHWORKS_DB_PORT overrides the host port if 54338 is taken (54339 is the portal's); then change DATABASE_URL to match.
+# CYBERWORKS_DB_PORT overrides the host port if 54338 is taken (54339 is the portal's); then change DATABASE_URL to match.
+name: cyberworks
 services:
-  db:
+  cyberworks-db:
     image: postgres:17
+    container_name: cyberworks-db
     ports:
-      - "${WATCHWORKS_DB_PORT:-54338}:5432"
+      - "${CYBERWORKS_DB_PORT:-54338}:5432"
     environment:
-      POSTGRES_USER: watchworks
-      POSTGRES_PASSWORD: watchworks
-      POSTGRES_DB: watchworks
+      POSTGRES_USER: cyberworks
+      POSTGRES_PASSWORD: cyberworks
+      POSTGRES_DB: cyberworks
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - cyberworks-pgdata:/var/lib/postgresql/data
 
 volumes:
-  pgdata:
+  cyberworks-pgdata:
+    name: cyberworks-pgdata

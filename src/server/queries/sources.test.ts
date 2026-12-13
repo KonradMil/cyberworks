@@ -27,7 +27,7 @@ describe("sourceStatus", () => {
     expect(sourceStatus({ ...base, lastSeenAt: ago(1000), droppedRecently: true }, NOW)).toBe("silent");
   });
 
-  it("marks WatchWorks' own source and disabled sources separately", () => {
+  it("marks CyberWorks' own source and disabled sources separately", () => {
     expect(sourceStatus({ ...base, name: INTERNAL_SOURCE_NAME, lastSeenAt: null }, NOW)).toBe("internal");
     expect(sourceStatus({ ...base, lastSeenAt: ago(10), disabledAt: ago(5) }, NOW)).toBe("disabled");
   });

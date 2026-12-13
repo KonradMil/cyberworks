@@ -1,6 +1,6 @@
 /**
  * Helpers for DB integration tests. Database: TEST_DATABASE_URL (created + migrated by global-setup.ts), default
- * `<DATABASE_URL db>_test`. Parallel agents: give each its own (`TEST_DATABASE_URL=…/watchworks_test_<agent>`).
+ * `<DATABASE_URL db>_test`. Parallel agents: give each its own (`TEST_DATABASE_URL=…/cyberworks_test_<agent>`).
  */
 import { randomUUID } from "node:crypto";
 import { createDb } from "@/db/client";

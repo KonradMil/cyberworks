@@ -8,7 +8,7 @@ import { createMemoryTransport } from "./email";
 import { createSmsApiClient, gsm7Length, isGsm7Char, type FetchLike } from "./sms";
 
 const NOW = new Date("2027-05-10T09:30:00Z");
-const PUBLIC_URL = "https://watchworks.example.pl";
+const PUBLIC_URL = "https://cyberworks.example.pl";
 const TOKEN = "smsapi-secret-token-123";
 
 const mail = createMemoryTransport();
@@ -97,7 +97,7 @@ describe("notifyAlert", () => {
     expect(smsRequests).toHaveLength(0);
     expect((await reload(alert.id)).notifiedSeverity).toBe("warning");
     const m = mail.sent[0]!;
-    expect(m.subject).toBe("[WatchWorks] ostrzeżenie: Wiele nieudanych logowań z 203.0.113.9");
+    expect(m.subject).toBe("[CyberWorks] ostrzeżenie: Wiele nieudanych logowań z 203.0.113.9");
     expect(m.text).toContain(`${PUBLIC_URL}/alarmy/${alert.id}`);
     expect(m.text).toContain("Liczba zdarzeń: 40");
     // Displayed in Warsaw time (CEST in May): 09:29 UTC → 11:29.
@@ -119,10 +119,10 @@ describe("notifyAlert", () => {
     await db.update(alerts).set({ severity: "critical" }).where(eq(alerts.id, alert.id));
     expect(await notifyAlert(alert.id, deps())).toMatchObject({ status: "sent", emails: 2, sms: 2 });
     expect(mailTo()).toEqual(["anna@example.pl", "bartek@example.pl"]);
-    expect(mail.sent[0]!.subject).toMatch(/^\[WatchWorks\] krytyczny: /);
+    expect(mail.sent[0]!.subject).toMatch(/^\[CyberWorks\] krytyczny: /);
     expect(smsPhones()).toEqual(["48600100200", "48600100300"]);
     const text = smsRequests[0]!.get("message")!;
-    expect(text).toBe(`WatchWorks: Wiele nieudanych logowan z 203.0.113.9. ${PUBLIC_URL}/alarmy/${alert.id}`);
+    expect(text).toBe(`CyberWorks: Wiele nieudanych logowan z 203.0.113.9. ${PUBLIC_URL}/alarmy/${alert.id}`);
     expect(smsRequests[0]!.get("idx")).toMatch(/^[0-9a-f]{64}$/);
     expect(smsRequests[0]!.get("check_idx")).toBe("1");
     expect((await reload(alert.id)).notifiedSeverity).toBe("critical");
@@ -300,8 +300,8 @@ describe("notifyAlert", () => {
 
   it("a missing public URL is a permanent configuration failure: no throw (no retry loop), nothing sent or claimed", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const saved = { public: process.env.WATCHWORKS_PUBLIC_URL, app: process.env.APP_URL };
-    delete process.env.WATCHWORKS_PUBLIC_URL;
+    const saved = { public: process.env.CYBERWORKS_PUBLIC_URL, app: process.env.APP_URL };
+    delete process.env.CYBERWORKS_PUBLIC_URL;
     delete process.env.APP_URL;
     try {
       const alert = await createAlert({ severity: "critical" });
@@ -311,9 +311,9 @@ describe("notifyAlert", () => {
       expect(smsRequests).toEqual([]);
       expect(await db.select().from(alertDeliveries).where(eq(alertDeliveries.alertId, alert.id))).toEqual([]);
       expect((await reload(alert.id)).notifiedSeverity).toBeNull();
-      expect(String(error.mock.calls[0]?.[0])).toContain("WATCHWORKS_PUBLIC_URL");
+      expect(String(error.mock.calls[0]?.[0])).toContain("CYBERWORKS_PUBLIC_URL");
     } finally {
-      if (saved.public !== undefined) process.env.WATCHWORKS_PUBLIC_URL = saved.public;
+      if (saved.public !== undefined) process.env.CYBERWORKS_PUBLIC_URL = saved.public;
       if (saved.app !== undefined) process.env.APP_URL = saved.app;
     }
   });
@@ -328,14 +328,14 @@ describe("buildSmsText", () => {
     const text = buildSmsText(title, url);
     expect(gsm7Length(text)).toBeLessThanOrEqual(160);
     expect([...text].every(isGsm7Char)).toBe(true);
-    expect(text.startsWith('WatchWorks: Zazolc gesla jazn "cytat" - bardzo')).toBe(true);
+    expect(text.startsWith('CyberWorks: Zazolc gesla jazn "cytat" - bardzo')).toBe(true);
     expect(text.endsWith(`... ${url}`)).toBe(true);
     expect(text).not.toContain("....");
     expect(text).toContain(url);
   });
 
   it("keeps a short title whole", () => {
-    expect(buildSmsText("Krytyczne: logowanie SSH", url)).toBe(`WatchWorks: Krytyczne: logowanie SSH. ${url}`);
+    expect(buildSmsText("Krytyczne: logowanie SSH", url)).toBe(`CyberWorks: Krytyczne: logowanie SSH. ${url}`);
   });
 
   it("counts GSM extension characters as two septets", () => {
