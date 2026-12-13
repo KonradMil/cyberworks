@@ -32,7 +32,7 @@ Szkielet przejęty z KanbanWorks (`/Users/konrad/Projects/kanbanworks`) – tam 
 - Dostęp do panelu: `organization_id` z OIDC musi równać się `WATCHWORKS_ORGANIZATION_ID` ORAZ `sub` musi być
   w `operators`; jedna rola.
 - Sekrety tylko w zmiennych środowiskowych (`.env` lokalnie, zmienne Railway); `.env.example` wymienia nazwy bez wartości.
-- Lokalna baza: docker compose, Postgres 17 na porcie **54339**, użytkownik/hasło/baza `watchworks` (`pnpm db:up`;
+- Lokalna baza: docker compose, Postgres 17 na porcie **54338**, użytkownik/hasło/baza `watchworks` (`pnpm db:up`;
   testy w osobnej bazie `watchworks_test`, tworzonej i migrowanej przez `src/test/global-setup.ts`). Aplikacja na
   porcie **3500** (`pnpm dev`).
 
