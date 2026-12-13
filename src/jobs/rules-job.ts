@@ -14,13 +14,15 @@ import { kindKey } from "@/server/rules/keys";
 import { effectiveRules, type AnyEffectiveRule } from "@/server/rules/registry";
 import type { Finding } from "@/server/rules/types";
 import { loadWindow, MAX_ROWS_PER_KIND } from "@/server/rules/window";
+import { sweepUnnotified } from "@/server/notify/alerts";
 import { enqueue } from "./boss";
+import { NOTIFY_RETRY } from "./definitions";
 
 export type NotifyEnqueue = (alertId: AlertId) => Promise<void>;
 
-/** Production enqueue: one waiting notification per alert (`short` policy + `singletonKey`). */
+/** Production enqueue: one waiting notification per alert (`short` policy + `singletonKey`), retried on failure. */
 export const enqueueNotify: NotifyEnqueue = async (alertId) => {
-  await enqueue("alerts.notify", { alertId }, { singletonKey: alertId });
+  await enqueue("alerts.notify", { alertId }, { singletonKey: alertId, ...NOTIFY_RETRY });
 };
 
 export interface RunRulesOptions {
@@ -117,4 +119,23 @@ async function finish(runId: number, errors: string[]): Promise<void> {
     .update(ruleRuns)
     .set({ finishedAt: new Date(), error: errors.length > 0 ? errors.join("\n") : null })
     .where(eq(ruleRuns.id, runId));
+}
+
+/**
+ * The `rules.run` job: {@link runRules}, then the lost-enqueue sweep (ruling R14) – every open/acknowledged, unmuted
+ * alert whose severity is above `notifiedSeverity` is enqueued again (idempotent: `singletonKey` + the handler
+ * re-checks). Covers an enqueue that failed in this or an earlier run and a notify job that ran out of retries.
+ */
+export async function runRulesJob(options: RunRulesOptions = {}): Promise<RunRulesResult> {
+  const now = options.now ?? new Date();
+  const notify = options.enqueue ?? enqueueNotify;
+  const result = await runRules({ ...options, now, enqueue: notify });
+  try {
+    const sweep = await sweepUnnotified(now, notify);
+    if (sweep.failed > 0) result.errors.push(`sweep: ${sweep.failed} enqueue(s) failed`);
+  } catch (err) {
+    console.error("[rules] notify sweep failed:", err);
+    result.errors.push(`sweep: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return result;
 }

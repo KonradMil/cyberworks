@@ -14,6 +14,7 @@ import { shellUi } from "./modules/shell-ui";
 import { overview } from "./modules/overview";
 import { rules } from "./modules/rules";
 import { alerts } from "./modules/alerts";
+import { notify } from "./modules/notify";
 
 /** Module texts by module key (keys must not collide with the top-level keys of `pl`). */
 export const moduleMessages = {
@@ -21,6 +22,7 @@ export const moduleMessages = {
   overview,
   rules,
   alerts,
+  notify,
 } as const;
 
 type Collisions = keyof typeof pl & keyof typeof moduleMessages;

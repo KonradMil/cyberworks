@@ -11,7 +11,7 @@ import type { AnyEffectiveRule } from "@/server/rules/registry";
 import type { RuleDef } from "@/server/rules/types";
 import { createSource } from "@/server/sources/service";
 import { uniq } from "@/test/db";
-import { runRules, type NotifyEnqueue } from "./rules-job";
+import { runRules, runRulesJob, type NotifyEnqueue } from "./rules-job";
 
 // Fixed instants far from other tests' data.
 const T0 = new Date("2027-06-02T08:00:40Z");
@@ -221,5 +221,42 @@ describe("runRules", () => {
     const [run] = await db.select().from(ruleRuns).where(eq(ruleRuns.id, first.runId));
     expect(run!.error).toBeNull();
     expect(run!.finishedAt).not.toBeNull();
+  });
+
+  it("runRulesJob ends with the sweep: an alert whose enqueue was lost is enqueued again on the next run", async () => {
+    const id = uniq("lost");
+    const def: RuleDef<Record<string, never>> = {
+      id,
+      severity: "warning",
+      defaults: {},
+      paramsSchema: z.object({}) as never,
+      kinds: [],
+      windowMinutes: () => 5,
+      evaluate: () => [
+        { groupKey: "k", title: "X", reason: "X.", severity: "warning", eventRefs: [], eventCount: 1, sourceIds: [] },
+      ],
+    };
+    // Run 1: the enqueue fails (queue down) – recorded, the alert stays unnotified.
+    const lost = await runRulesJob({
+      now: minute(80),
+      enqueue: async () => {
+        throw new Error("queue down");
+      },
+      rules: [{ def, params: {} }],
+    });
+    const [alert] = await db.select().from(alerts).where(eq(alerts.ruleId, id));
+    expect(lost.errors.some((e) => e.includes("queue down"))).toBe(true);
+
+    // Run 2: the finding no longer opens or escalates anything, but the sweep enqueues the alert.
+    const { calls, enqueue } = recorder();
+    const result = await runRulesJob({ now: minute(81), enqueue, rules: [] });
+    expect(result.opened).toEqual([]);
+    expect(calls.map((c) => c.alertId)).toContain(alert!.id);
+
+    // Once notified, the sweep leaves it alone.
+    await db.update(alerts).set({ notifiedSeverity: "warning" }).where(eq(alerts.id, alert!.id));
+    const after = recorder();
+    await runRulesJob({ now: minute(82), enqueue: after.enqueue, rules: [] });
+    expect(after.calls.map((c) => c.alertId)).not.toContain(alert!.id);
   });
 });

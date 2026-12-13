@@ -1,9 +1,11 @@
 /** Background worker entry point: `pnpm worker`. Runs as a separate process next to the web app. */
 import "dotenv/config";
 import { closeDb } from "@/db/client";
+import { notifyAlert } from "@/server/notify/alerts";
+import { sendDigest } from "@/server/notify/digest";
 import { getBoss, stopBoss } from "./boss";
-import { RULES_RUN_CRON } from "./definitions";
-import { runRules } from "./rules-job";
+import { DIGEST_CRON, DIGEST_TZ, NOTIFY_RETRY, RULES_RUN_CRON } from "./definitions";
+import { runRulesJob } from "./rules-job";
 import { installShutdown } from "./shutdown";
 
 async function main() {
@@ -11,14 +13,31 @@ async function main() {
 
   // `rules.run`: queue policy `exclusive` (definitions.ts) – a run still going when the next minute fires makes
   // pg-boss skip that minute's job, so runs never overlap. The handler takes one job at a time.
+  // Ends with the lost-enqueue sweep of unnotified alerts (rules-job.ts, ruling R14).
   await boss.work("rules.run", { batchSize: 1 }, async () => {
-    const result = await runRules();
+    const result = await runRulesJob();
     if (result.errors.length > 0) console.warn(`[worker] rules.run ${result.runId}: ${result.errors.length} rule(s) failed`);
   });
   await boss.schedule("rules.run", RULES_RUN_CRON, {}, { singletonKey: "rules.run" });
 
-  // `alerts.notify` is handled from plan Task 8; jobs wait in the queue until then.
-  console.log("[worker] pg-boss started: rules.run every minute");
+  // `alerts.notify`: one job at a time in this (single) worker process, so two jobs of one alert never send in
+  // parallel. A retryable SMTP/SMSAPI failure throws and pg-boss retries (NOTIFY_RETRY on each job).
+  await boss.work<{ alertId: string }>("alerts.notify", { batchSize: 1, localConcurrency: 1 }, async ([job]) => {
+    const result = await notifyAlert(job!.data.alertId);
+    if (result.status === "sent") {
+      console.log(`[worker] alerts.notify ${job!.data.alertId}: e-mails ${result.emails}, SMS ${result.sms}`);
+    }
+  });
+
+  // `digest.send`: 07:00 Warsaw time (DST handled by pg-boss's `tz`); a 07:00 missed while the worker was down is
+  // sent once when it comes back. The period is computed in the handler (digest.ts).
+  await boss.work("digest.send", { batchSize: 1 }, async () => {
+    const result = await sendDigest();
+    console.log(`[worker] digest.send: ${result.status}, e-mails ${result.emails}`);
+  });
+  await boss.schedule("digest.send", DIGEST_CRON, {}, { tz: DIGEST_TZ, missed: "once", ...NOTIFY_RETRY });
+
+  console.log("[worker] pg-boss started: rules.run every minute, alerts.notify, digest.send at 07:00 Europe/Warsaw");
 }
 
 // Installed before anything starts, so a signal during startup is handled too (see shutdown.ts for the why).
