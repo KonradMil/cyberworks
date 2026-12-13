@@ -67,7 +67,7 @@ describe("applyFindings", () => {
       [finding("ip:203.0.113.1", { eventRefs: second, title: "Drugi", reason: "Nowa przyczyna.", sourceIds: [randomUUID()] })],
       later(1),
     );
-    expect(r2).toEqual({ opened: [], escalated: [] });
+    expect(r2).toEqual({ opened: [], escalated: [], errors: [] });
 
     const alert = await alertById(id);
     expect(alert.state).toBe("open");
@@ -119,6 +119,21 @@ describe("applyFindings", () => {
     expect((await applyFindings(ruleId, [finding("for-now")], later(6))).opened).toHaveLength(1);
   });
 
+  it("keeps applying the other findings when one fails and reports the committed ones", async () => {
+    const ruleId = uniq("rule");
+    const result = await applyFindings(
+      ruleId,
+      [finding("a"), finding("bad", { severity: "bogus" as Severity }), finding("c")],
+      NOW,
+    );
+    expect(result.opened).toHaveLength(2);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatch(/^bad: /);
+    expect(await openAlerts(ruleId, "a")).toHaveLength(1);
+    expect(await openAlerts(ruleId, "c")).toHaveLength(1);
+    expect(await openAlerts(ruleId, "bad")).toEqual([]);
+  });
+
   it("opens a new alert after the previous one was closed", async () => {
     const ruleId = uniq("rule");
     const [first] = (await applyFindings(ruleId, [finding("k")], NOW)).opened;
@@ -147,7 +162,7 @@ describe("applyFindings", () => {
     const [id] = (await at("info", 0)).opened;
     expect((await at("info", 1)).escalated).toEqual([]);
 
-    expect(await at("critical", 2)).toEqual({ opened: [], escalated: [id] });
+    expect(await at("critical", 2)).toEqual({ opened: [], escalated: [id], errors: [] });
     expect((await alertById(id!)).severity).toBe("critical");
 
     // Same or lower severity later: no escalation, severity stays critical.

@@ -153,6 +153,51 @@ describe("runRules", () => {
     expect(run!.error).toContain("rule exploded");
   });
 
+  it("keeps applying and notifying after one finding or one enqueue fails, recording both in rule_runs", async () => {
+    const id = uniq("partial");
+    const finding = (groupKey: string, severity: string) => ({
+      groupKey,
+      title: "X",
+      reason: "X.",
+      // An invalid severity makes the alert insert fail in the database (a real per-finding error).
+      severity: severity as "warning",
+      eventRefs: [],
+      eventCount: 1,
+      sourceIds: [],
+    });
+    const def: RuleDef<Record<string, never>> = {
+      id,
+      severity: "warning",
+      defaults: {},
+      paramsSchema: z.object({}) as never,
+      kinds: [],
+      windowMinutes: () => 5,
+      evaluate: () => [finding("a", "warning"), finding("bad", "bogus"), finding("c", "warning"), finding("d", "warning")],
+    };
+    const calls: string[] = [];
+    let failed = false;
+    const enqueue: NotifyEnqueue = async (alertId) => {
+      if (!failed) {
+        failed = true;
+        throw new Error("queue unavailable");
+      }
+      calls.push(alertId);
+    };
+    const result = await runRules({ now: minute(60), enqueue, rules: [{ def, params: {} }] });
+
+    const rows = await db.select().from(alerts).where(eq(alerts.ruleId, id));
+    expect(rows.map((r) => r.groupKey).sort()).toEqual(["a", "c", "d"]);
+    expect(result.opened).toHaveLength(3);
+    // The first enqueue failed; the other two alerts were still notified.
+    expect(calls).toEqual(result.opened.slice(1));
+
+    expect(result.errors).toHaveLength(2);
+    expect(result.errors[0]).toMatch(new RegExp(`^${id}: bad: `));
+    expect(result.errors[1]).toBe(`${id}: notify ${result.opened[0]}: queue unavailable`);
+    const [run] = await db.select().from(ruleRuns).where(eq(ruleRuns.id, result.runId));
+    expect(run!.error).toBe(result.errors.join("\n"));
+  });
+
   it("enqueues a notification for an escalated alert and records a clean run", async () => {
     const id = uniq("escalating");
     let severity: "info" | "critical" = "info";

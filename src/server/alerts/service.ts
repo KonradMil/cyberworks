@@ -47,6 +47,11 @@ export interface ApplyResult {
    * `notifiedSeverity` (its notification is still pending) is not reported again every run.
    */
   escalated: AlertId[];
+  /**
+   * `<groupKey>: <message>` per finding that could not be applied. A failing finding never stops the others, and the
+   * alerts already committed are still reported in `opened` / `escalated` so their notifications go out.
+   */
+  errors: string[];
 }
 
 /**
@@ -54,12 +59,17 @@ export interface ApplyResult {
  * (`until` null or after `now`) is skipped. Each finding is applied in its own transaction.
  */
 export async function applyFindings(ruleId: string, findings: readonly Finding[], now: Date): Promise<ApplyResult> {
-  const result: ApplyResult = { opened: [], escalated: [] };
+  const result: ApplyResult = { opened: [], escalated: [], errors: [] };
   for (const finding of findings) {
-    if (await isMuted(ruleId, finding.groupKey, now)) continue;
-    const outcome = await db.transaction((tx) => applyOne(tx, ruleId, finding, now));
-    if (outcome.opened) result.opened.push(outcome.id);
-    else if (outcome.escalated) result.escalated.push(outcome.id);
+    try {
+      if (await isMuted(ruleId, finding.groupKey, now)) continue;
+      const outcome = await db.transaction((tx) => applyOne(tx, ruleId, finding, now));
+      if (outcome.opened) result.opened.push(outcome.id);
+      else if (outcome.escalated) result.escalated.push(outcome.id);
+    } catch (err) {
+      console.error(`[alerts] ${ruleId}/${finding.groupKey} not applied:`, err);
+      result.errors.push(`${finding.groupKey}: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
   return result;
 }

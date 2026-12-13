@@ -61,21 +61,28 @@ export async function runRules(options: RunRulesOptions = {}): Promise<RunRulesR
   const result: RunRulesResult = { runId, opened: [], escalated: [], errors: [] };
   const notified = new Set<AlertId>();
 
-  // Per rule: apply, then notify at once, so a later failure cannot swallow an earlier rule's notifications.
-  const apply = async (ruleId: string, findings: Finding[]) => {
-    const { opened, escalated } = await applyFindings(ruleId, findings, now);
-    result.opened.push(...opened);
-    result.escalated.push(...escalated);
-    for (const id of [...opened, ...escalated]) {
-      if (notified.has(id)) continue;
-      notified.add(id);
-      await notify(id);
-    }
-  };
   const fail = (ruleId: string, err: unknown) => {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[rules] ${ruleId} failed:`, err);
     result.errors.push(`${ruleId}: ${message}`);
+  };
+
+  // Per rule: apply, then notify at once, so a later failure cannot swallow an earlier rule's notifications. A
+  // finding that fails or an enqueue that fails is recorded and the rest carry on.
+  const apply = async (ruleId: string, findings: Finding[]) => {
+    const { opened, escalated, errors } = await applyFindings(ruleId, findings, now);
+    result.opened.push(...opened);
+    result.escalated.push(...escalated);
+    for (const e of errors) result.errors.push(`${ruleId}: ${e}`);
+    for (const id of [...opened, ...escalated]) {
+      if (notified.has(id)) continue;
+      notified.add(id);
+      try {
+        await notify(id);
+      } catch (err) {
+        fail(`${ruleId}: notify ${id}`, err);
+      }
+    }
   };
 
   try {
