@@ -162,6 +162,11 @@ Tych kroków nie wykonuje kod CyberWorks – robi je właściciel, raz na środo
    (`cyberworks`), `OIDC_CLIENT_SECRET`, oraz `CYBERWORKS_BOOTSTRAP_SUBJECT` = `sub` pierwszego operatora.
 4. Zaloguj się jako pierwszy operator, dodaj pozostałych (`pnpm operators add`), odbiorców powiadomień
    (panel → Ustawienia) i źródła (panel → Źródła).
+5. **Źródło ServerWorks**: w panelu → Źródła dodaj źródło o nazwie dokładnie **`serverworks`** (rodzaj: aplikacja);
+   jego klucz trafia do `/etc/serverworks/cyberworks-key` na serwerze pośredniczącym (README ServerWorks). Tylko to
+   źródło może wysyłać zdarzenia `custom.serverworks.*` – od każdego innego są odrzucane (`reserved_kind`), a reguła
+   „Błąd zgłoszony przez ServerWorks” liczy wyłącznie zdarzenia źródła o tej nazwie (jej alarmy mają wagę zdarzenia,
+   więc nikt inny nie może podszyć się pod ServerWorks i wysłać SMS-a). Nie zmieniaj nazwy tego źródła.
 
 ## Zadania w tle
 

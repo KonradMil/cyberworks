@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { ago, ev, expectWellFormed, run, SOURCE_A } from "./fixtures";
+import type { Finding } from "../types";
+import { ago, ev, expectWellFormed, run as runRule, source, SOURCE_A, SOURCE_B } from "./fixtures";
 import { serverworksReported as rule } from "./serverworks-reported";
 
-const sw = (kind: string, severity: "info" | "notice" | "warning" | "critical", target: string | null = "shop.example.com", secondsAgo = 30) =>
-  ev({ kind: `custom.serverworks.${kind}`, severity, target, occurredAt: ago(secondsAgo) });
+// SOURCE_A is the ServerWorks source, SOURCE_B another app.
+const SOURCES = [source({ id: SOURCE_A, name: "serverworks" }), source({ id: SOURCE_B, name: "bookworks" })];
+const run = (r: typeof rule, data: Parameters<typeof runRule>[1] = {}): Finding[] => runRule(r, { sources: SOURCES, ...data });
+
+const sw = (
+  kind: string,
+  severity: "info" | "notice" | "warning" | "critical",
+  target: string | null = "shop.example.com",
+  secondsAgo = 30,
+  sourceId = SOURCE_A,
+) => ev({ kind: `custom.serverworks.${kind}`, severity, target, occurredAt: ago(secondsAgo), sourceId });
 
 describe("serverworks-reported", () => {
   it("info and notice events → no finding", () => {
@@ -49,6 +59,17 @@ describe("serverworks-reported", () => {
       "kind:custom.serverworks.upgrade.failed",
     ]);
     expectWellFormed(findings);
+  });
+
+  it("the same events from any other source open no alert (only the source named serverworks counts)", () => {
+    const foreign = [sw("deploy.site_down", "critical", "shop.example.com", 30, SOURCE_B), sw("upgrade.failed", "warning", null, 20, SOURCE_B)];
+    expect(run(rule, { events: foreign })).toEqual([]);
+    // No source named serverworks at all → nothing, even from SOURCE_A.
+    expect(runRule(rule, { events: [sw("deploy.failed", "critical")] })).toEqual([]);
+    // Mixed: only ServerWorks' own event counts.
+    const findings = run(rule, { events: [...foreign, sw("deploy.site_down", "warning")] });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ severity: "warning", eventCount: 1, sourceIds: [SOURCE_A] });
   });
 
   it("ignores other sources' custom kinds and known kinds, whatever their severity", () => {

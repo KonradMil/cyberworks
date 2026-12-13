@@ -16,7 +16,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const body = await readJsonBody(request);
   if (!body.ok) return errorResponse(body.error);
-  const parsed = parseBatch(body.body, now);
+  const parsed = parseBatch(body.body, now, source.name);
   if ("error" in parsed) return errorResponse("invalid_batch");
 
   const stored = await storeEvents(source.id, parsed.events, now);

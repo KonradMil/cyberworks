@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeDb, db } from "@/db/client";
-import { events, ruleSettings, settings, trafficMinutes, trafficTopIps } from "@/db/schema";
+import { events, ruleSettings, settings, sources, trafficMinutes, trafficTopIps } from "@/db/schema";
 import { createSource } from "@/server/sources/service";
 import { uniq } from "@/test/db";
 import { evaluateRule } from "./context";
@@ -121,10 +121,15 @@ describe("loadWindow", () => {
     const now = new Date(NOW.getTime() + 5 * DAY * 1000 + randomInt(0, 1_000_000) * 1000);
     const at = (s: number) => new Date(now.getTime() - s * 1000);
     const target = uniq("app");
+    // The ServerWorks source (by name; shared by test files, created once).
+    const [existing] = await db.select({ id: sources.id }).from(sources).where(eq(sources.name, "serverworks"));
+    const swSource = existing?.id ?? (await createSource({ name: "serverworks", kind: "app", environment: "test" })).source.id;
     const [failed, down] = await insert([
-      { kind: "custom.serverworks.deploy.failed", severity: "warning", target, occurredAt: at(20) },
-      { kind: "custom.serverworks.deploy.site_down", severity: "critical", target, occurredAt: at(10) },
+      { sourceId: swSource, kind: "custom.serverworks.deploy.failed", severity: "warning", target, occurredAt: at(20) },
+      { sourceId: swSource, kind: "custom.serverworks.deploy.site_down", severity: "critical", target, occurredAt: at(10) },
     ]);
+    // Stored from another source (before ingest refused it): loaded, but raises nothing.
+    await insert([{ kind: "custom.serverworks.deploy.failed", severity: "critical", target: `${target}-foreign`, occurredAt: at(15) }]);
     const [other, old] = await insert([
       { kind: "custom.serverworksx.deploy.failed", severity: "critical", target, occurredAt: at(10) },
       { kind: "custom.serverworks.deploy.failed", severity: "critical", target, occurredAt: at(11 * 60) },
@@ -136,7 +141,7 @@ describe("loadWindow", () => {
     expect(mine.find((e) => e.id === down!.id)?.severity).toBe("critical");
     expect(mine.some((e) => e.id === other!.id || e.id === old!.id)).toBe(false);
     const findings = evaluateRule(rules.find((r) => r.def.id === "serverworks-reported")!, window).filter((f) =>
-      f.groupKey.endsWith(`|target:${target}`),
+      f.groupKey.includes(`|target:${target}`),
     );
     expect(findings.map((f) => [f.groupKey, f.severity]).sort()).toEqual([
       [`kind:custom.serverworks.deploy.failed|target:${target}`, "warning"],

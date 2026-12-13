@@ -4,16 +4,18 @@
  * rolled back, an upgrade that broke a site, a server unreachable, a key revocation that did not reach a server … –
  * opens an alert. ServerWorks decides how serious it is: the alert takes the event's severity (the highest in the
  * group), so only its critical events send an SMS. Grouped by (kind, target): repeats of the same failure on the same
- * app or server add to one alert. `info` and `notice` events stay in the event list only.
+ * app or server add to one alert. `info` and `notice` events stay in the event list only. Only events of the source
+ * named `serverworks` count (ingest already refuses the namespace from any other source; this also covers events
+ * stored before, or a source renamed later).
  */
 import { z } from "zod";
 import { t } from "@/i18n";
-import { SEVERITIES, type Severity } from "@/server/ingest/contract";
+import { SERVERWORKS_KIND_PREFIX, SERVERWORKS_SOURCE_NAME, SEVERITIES, type Severity } from "@/server/ingest/contract";
 import { kindTargetKey } from "../keys";
 import type { Finding, RuleDef } from "../types";
 import { groupBy, refsOf, sourceIdsOf, windowMinutesSchema } from "../util";
 
-export const SERVERWORKS_KIND_PREFIX = "custom.serverworks.";
+export { SERVERWORKS_KIND_PREFIX };
 const REPORTED: ReadonlySet<Severity> = new Set(["warning", "critical"]);
 const TITLE_MAX = 80;
 
@@ -35,8 +37,11 @@ export const serverworksReported: RuleDef<Params> = {
   kinds: [],
   kindPrefixes: [SERVERWORKS_KIND_PREFIX],
   windowMinutes: (p) => p.windowMinutes,
-  evaluate({ events, params }) {
-    const reported = events.filter((e) => e.kind.startsWith(SERVERWORKS_KIND_PREFIX) && REPORTED.has(e.severity));
+  evaluate({ events, params, sources }) {
+    const serverworks = new Set(sources.filter((s) => s.name === SERVERWORKS_SOURCE_NAME).map((s) => s.id));
+    const reported = events.filter(
+      (e) => serverworks.has(e.sourceId) && e.kind.startsWith(SERVERWORKS_KIND_PREFIX) && REPORTED.has(e.severity),
+    );
     const findings: Finding[] = [];
     for (const [groupKey, group] of groupBy(reported, (e) => kindTargetKey(e.kind, e.target))) {
       const latest = group.at(-1)!;

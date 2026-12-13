@@ -12,7 +12,8 @@
  *    `severity` outside {@link SEVERITIES}, `actor.key` not 64 hex chars, over-long strings, strings with NUL or
  *    unpaired surrogates (Postgres rejects them), `attributes` not a plain JSON object.
  * 2. `unknown_kind` – `kind` neither in {@link EVENT_KINDS} nor `custom.<name>` ({@link CUSTOM_KIND_PATTERN}).
- *    `reserved_kind` – `panel.*` or `custom.source.*`, written only by CyberWorks itself ({@link isReservedKind}).
+ *    `reserved_kind` – `panel.*` or `custom.source.*`, written only by CyberWorks itself ({@link isReservedKind}),
+ *    or `custom.serverworks.*` sent by any source not named `serverworks` ({@link isReservedForSource}).
  * 3. `invalid_time` – `occurredAt` not ISO 8601 UTC with `Z`, older than 7 days or more than 5 minutes ahead.
  * 4. `invalid_ip` – `ip` is not a plain IPv4/IPv6 address (see {@link normaliseIp}).
  * 5. `forbidden_attribute` – any key in `attributes`, at any depth, contains a word from
@@ -188,6 +189,19 @@ export function isReservedKind(kind: string): boolean {
   return kind.startsWith("panel.") || kind.startsWith("custom.source.");
 }
 
+/** The ServerWorks namespace: only the source named {@link SERVERWORKS_SOURCE_NAME} may send these kinds. */
+export const SERVERWORKS_KIND_PREFIX = "custom.serverworks.";
+/** Name of the ServerWorks source (panel → Źródła; README „Rejestracja ServerWorks”). */
+export const SERVERWORKS_SOURCE_NAME = "serverworks";
+
+/**
+ * Kinds a given source may not send: `custom.serverworks.*` from anything but the ServerWorks source – its events
+ * raise alerts at their own severity (rule `serverworks-reported`), so no other source may speak for it.
+ */
+export function isReservedForSource(kind: string, sourceName: string | undefined): boolean {
+  return kind.startsWith(SERVERWORKS_KIND_PREFIX) && sourceName !== SERVERWORKS_SOURCE_NAME;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 
 /** Strings Postgres can store in `text`/`jsonb`: no NUL, no unpaired surrogates. */
@@ -340,13 +354,13 @@ function checkKindAttributes(kind: string, attributes: Record<string, unknown>):
   }
 }
 
-function parseEvent(raw: unknown, now: Date): Check<NormalisedEvent> {
+function parseEvent(raw: unknown, now: Date, sourceName: string | undefined): Check<NormalisedEvent> {
   const parsed = eventSchema.safeParse(raw);
   if (!parsed.success) return fail("invalid_entry");
   const e = parsed.data;
 
   if (!isKnownKind(e.kind)) return fail("unknown_kind");
-  if (isReservedKind(e.kind)) return fail("reserved_kind");
+  if (isReservedKind(e.kind) || isReservedForSource(e.kind, sourceName)) return fail("reserved_kind");
 
   if (!utcTimestamp.safeParse(e.occurredAt).success) return fail("invalid_time");
   const occurredAt = new Date(e.occurredAt);
@@ -392,8 +406,11 @@ function rejectedId(raw: unknown): string | undefined {
   return uuidSchema.safeParse(raw.id).success ? raw.id.toLowerCase() : undefined;
 }
 
-/** Validates and normalises an ingest request body. Pure; never throws. `now` anchors the time window. */
-export function parseBatch(body: unknown, now: Date): ParsedBatch | { error: "invalid_batch" } {
+/**
+ * Validates and normalises an ingest request body. Pure; never throws. `now` anchors the time window; `sourceName` is
+ * the authenticated source's name (decides {@link isReservedForSource}).
+ */
+export function parseBatch(body: unknown, now: Date, sourceName?: string): ParsedBatch | { error: "invalid_batch" } {
   const batch = batchSchema.safeParse(body);
   if (!batch.success) return { error: "invalid_batch" };
 
@@ -402,7 +419,7 @@ export function parseBatch(body: unknown, now: Date): ParsedBatch | { error: "in
   batch.data.events.forEach((raw, index) => {
     let result: Check<NormalisedEvent>;
     try {
-      result = parseEvent(raw, now);
+      result = parseEvent(raw, now, sourceName);
     } catch {
       result = fail("invalid_entry");
     }

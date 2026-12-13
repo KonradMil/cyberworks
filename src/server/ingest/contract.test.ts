@@ -285,6 +285,18 @@ describe("parseBatch – per-event rejections", () => {
       },
     );
 
+    it("custom.serverworks.* only from the source named serverworks; reserved_kind from any other", () => {
+      const event = () => ev({ kind: "custom.serverworks.deploy.failed", severity: "critical", target: "shop.example.com" });
+      for (const name of [undefined, "bookworks", "serverworks-2", "ServerWorks"]) {
+        const result = parseBatch({ events: [event()] }, NOW, name);
+        expect(result, String(name)).toMatchObject({ events: [], rejected: [{ index: 0, reason: "reserved_kind" }] });
+      }
+      const own = parseBatch({ events: [event()] }, NOW, "serverworks");
+      expect(own).toMatchObject({ rejected: [], events: [{ kind: "custom.serverworks.deploy.failed", severity: "critical" }] });
+      // Other custom kinds stay open to every source, ServerWorks' look-alikes included.
+      expect(acceptOne(ev({ kind: "custom.serverworksx.deploy" })).kind).toBe("custom.serverworksx.deploy");
+    });
+
     it("still accepts custom kinds that merely start like the reserved space", () => {
       expect(acceptOne(ev({ kind: "custom.sources.sync" })).kind).toBe("custom.sources.sync");
       expect(acceptOne(ev({ kind: "custom.panelist" })).kind).toBe("custom.panelist");

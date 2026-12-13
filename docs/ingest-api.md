@@ -198,9 +198,10 @@ Uwagi:
   da alarm krytyczny.
 - **`custom.<nazwa>`**: wzorzec `^custom\.[a-z][a-z0-9_.]{0,62}$` (małe litery, cyfry, `_`, `.`). Inny rodzaj spoza
   tabeli → `unknown_kind`. Przestrzeń `custom.source.*` jest **zarezerwowana dla centrali** (`custom.source.dropped`
-  z heartbeatu) – takie zdarzenie wysłane przez źródło jest odrzucane (`reserved_kind`). Zdarzenia
-  `custom.serverworks.*` z wagą `warning` lub `critical` otwierają alarm (reguła „Błąd zgłoszony przez ServerWorks”,
-  grupowanie po rodzaju i `target`, waga alarmu = waga zdarzenia); `waga` jest tu więc decyzją ServerWorks.
+  z heartbeatu) – takie zdarzenie wysłane przez źródło jest odrzucane (`reserved_kind`). Przestrzeń
+  `custom.serverworks.*` należy do źródła o nazwie `serverworks` – od każdego innego źródła takie zdarzenie jest
+  odrzucane (`reserved_kind`). Jego zdarzenia z wagą `warning` lub `critical` otwierają alarm (reguła „Błąd
+  zgłoszony przez ServerWorks”, grupowanie po rodzaju i `target`, waga alarmu = waga zdarzenia).
 - `panel.login` i `panel.setting.changed` zapisuje centrala jako własne źródło `cyberworks` (bez klucza); wysłane
   przez źródło zewnętrzne są odrzucane (`reserved_kind`). Tak samo każdy inny rodzaj `panel.*`.
 
@@ -315,7 +316,7 @@ Powody odrzucenia (sprawdzane w tej kolejności, wygrywa pierwszy):
 |---|---|
 | `invalid_entry` | zdarzenie nie jest obiektem; nieznane pole (w zdarzeniu lub `actor`); zły typ; `id` nie jest UUID; `severity` spoza listy; `actor.key` nie jest 64 znakami hex; za długi tekst; NUL lub niesparowany surogat; `attributes` nie jest zwykłym obiektem |
 | `unknown_kind` | `kind` spoza [§4](#4-rodzaje-zdarzeń) i niepasujący do `custom.<nazwa>` |
-| `reserved_kind` | `kind` zarezerwowany dla centrali: `panel.*` albo `custom.source.*` |
+| `reserved_kind` | `kind` zarezerwowany dla centrali: `panel.*` albo `custom.source.*`; albo `custom.serverworks.*` od źródła innego niż `serverworks` |
 | `invalid_time` | `occurredAt` nie jest ISO 8601 UTC z `Z` albo jest starsze niż 7 dni lub ponad 5 min w przyszłości |
 | `invalid_ip` | `ip` nie jest czystym adresem IPv4/IPv6 ([§3](#adres-ip)) |
 | `forbidden_attribute` | zakazany klucz w `attributes` ([§5](#5-zakazane-klucze-w-attributes)) |
