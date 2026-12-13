@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { and, between, eq } from "drizzle-orm";
+import { and, between, desc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { closeDb, db } from "@/db/client";
 import { alertEvents, alerts, events, ruleRuns } from "@/db/schema";
 import { t } from "@/i18n";
-import { ENGINE_TRUNCATED_RULE_ID } from "@/server/alerts/service";
+import { close, ENGINE_TRUNCATED_RULE_ID } from "@/server/alerts/service";
 import { loginFailuresAccount } from "@/server/rules/defs/login-failures-account";
 import type { AnyEffectiveRule } from "@/server/rules/registry";
 import type { RuleDef } from "@/server/rules/types";
@@ -151,6 +151,55 @@ describe("runRules", () => {
     expect(run!.finishedAt).not.toBeNull();
     expect(run!.error).toContain(boom.id);
     expect(run!.error).toContain("rule exploded");
+    // A single failing rule does not make the run a failure, but it is named.
+    expect(run!.succeeded).toBe(true);
+    expect(run!.failedRules).toEqual([boom.id]);
+  });
+
+  it("records a run whose window could not load as finished but not succeeded", async () => {
+    const broken: RuleDef<Record<string, never>> = {
+      id: uniq("broken-window"),
+      severity: "warning",
+      defaults: {},
+      paramsSchema: z.object({}) as never,
+      kinds: ["auth.login.failure"],
+      windowMinutes: () => {
+        throw new Error("window exploded");
+      },
+      evaluate: () => [],
+    };
+    const { enqueue } = recorder();
+    await expect(runRules({ now: minute(45), enqueue, rules: [{ def: broken, params: {} }] })).rejects.toThrow(
+      "window exploded",
+    );
+    const [run] = await db.select().from(ruleRuns).orderBy(desc(ruleRuns.id)).limit(1);
+    expect(run!.finishedAt).not.toBeNull();
+    expect(run!.succeeded).toBe(false);
+    expect(run!.error).toBe("window: window exploded");
+  });
+
+  it("caps rule_runs.error at 4 KiB", async () => {
+    const rules: AnyEffectiveRule[] = Array.from({ length: 40 }, (_, i) => ({
+      def: {
+        id: `${uniq("loud")}-${i}`,
+        severity: "warning",
+        defaults: {},
+        paramsSchema: z.object({}) as never,
+        kinds: [],
+        windowMinutes: () => 5,
+        evaluate() {
+          throw new Error("ż".repeat(200));
+        },
+      } satisfies RuleDef<Record<string, never>>,
+      params: {},
+    }));
+    const { enqueue } = recorder();
+    const result = await runRules({ now: minute(46), enqueue, rules });
+    expect(result.errors).toHaveLength(40);
+    const [run] = await db.select().from(ruleRuns).where(eq(ruleRuns.id, result.runId));
+    expect(Buffer.byteLength(run!.error!, "utf8")).toBeLessThanOrEqual(4096);
+    expect(run!.failedRules).toHaveLength(40);
+    expect(run!.succeeded).toBe(true);
   });
 
   it("keeps applying and notifying after one finding or one enqueue fails, recording both in rule_runs", async () => {
@@ -196,6 +245,8 @@ describe("runRules", () => {
     expect(result.errors[1]).toBe(`${id}: notify ${result.opened[0]}: queue unavailable`);
     const [run] = await db.select().from(ruleRuns).where(eq(ruleRuns.id, result.runId));
     expect(run!.error).toBe(result.errors.join("\n"));
+    // The unapplied finding counts against the rule; a failed enqueue does not.
+    expect(run!.failedRules).toEqual([id]);
   });
 
   it("enqueues a notification for an escalated alert and records a clean run", async () => {
@@ -221,6 +272,31 @@ describe("runRules", () => {
     const [run] = await db.select().from(ruleRuns).where(eq(ruleRuns.id, first.runId));
     expect(run!.error).toBeNull();
     expect(run!.finishedAt).not.toBeNull();
+    expect(run!.succeeded).toBe(true);
+    expect(run!.failedRules).toEqual([]);
+  });
+
+  it("closing an alert (\"it was me\") keeps it closed: the same events open and notify nothing, a new one does", async () => {
+    const sub = uniq("it-was-me");
+    await insertFailures(12, sub, minute(90));
+    const { calls, enqueue } = recorder();
+    const first = await runRules({ now: minute(91), enqueue, rules: [accountRule] });
+    expect(first.opened).toHaveLength(1);
+    await close(first.opened[0]!, "op-sub", "to byłem ja", minute(91.5));
+
+    // The job, sweep included (the sweep also enqueues other tests' unnotified alerts – only this key counts).
+    const again = await runRulesJob({ now: minute(92), enqueue, rules: [accountRule] });
+    expect(again.opened).toEqual([]);
+    const rows = await db.select().from(alerts).where(and(eq(alerts.ruleId, loginFailuresAccount.id), eq(alerts.groupKey, `account:${sub}`)));
+    expect(rows.map((r) => r.state)).toEqual(["closed"]);
+    expect(calls.map((c) => c.alertId).filter((id) => id === first.opened[0])).toEqual([first.opened[0]]);
+
+    // A genuinely new failure after the close: a new alert, notified.
+    await insertFailures(1, sub, minute(93));
+    const fresh = await runRules({ now: minute(94), enqueue, rules: [accountRule] });
+    expect(fresh.opened).toHaveLength(1);
+    expect(fresh.opened[0]).not.toBe(first.opened[0]);
+    expect(calls.at(-1)!.alertId).toBe(fresh.opened[0]);
   });
 
   it("runRulesJob ends with the sweep: an alert whose enqueue was lost is enqueued again on the next run", async () => {

@@ -36,6 +36,13 @@
       "when": 1797169123682,
       "tag": "0004_alert_deliveries",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797172039745,
+      "tag": "0005_alert_close_and_run_health",
+      "breakpoints": true
     }
   ]
 }

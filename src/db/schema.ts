@@ -172,11 +172,18 @@ export const alerts = pgTable(
     sourceIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
     acknowledgedBy: text(),
     closedBy: text(),
+    /** When the alert was closed (null while open/acknowledged). Findings after a close are deduplicated against it. */
+    closedAt: tstz(),
     note: text(),
     /** Set when the alert's events are reduced to a summary after 90 days. */
     summary: jsonb(),
     /** Highest severity a notification was already sent for (prevents repeat sends). */
     notifiedSeverity: text(),
+    /**
+     * Since when the alert has had a severity above `notifiedSeverity` (set on open and on a rise from a fully
+     * notified severity). Health reports `notify: fail` when it stays unnotified for more than 15 minutes.
+     */
+    notifyPendingSince: tstz().notNull().defaultNow(),
   },
   (t) => [
     // Raw column name: the column is `state` in both casings.
@@ -184,6 +191,8 @@ export const alerts = pgTable(
       .on(t.ruleId, t.groupKey)
       .where(sql`state <> 'closed'`),
     index("alerts_state_last_seen_at_idx").on(t.state, t.lastSeenAt),
+    // The newest closed alert of a (rule, key): findings after a close are checked against it.
+    index("alerts_rule_group_closed_at_idx").on(t.ruleId, t.groupKey, t.closedAt),
   ],
 );
 
@@ -269,6 +278,14 @@ export const ruleRuns = pgTable("rule_runs", {
   id: serial().primaryKey(),
   startedAt: tstz().notNull().defaultNow(),
   finishedAt: tstz(),
+  /**
+   * True only when the window loaded and every rule was attempted (single rules may still have failed – see
+   * `failedRules`). Health counts only succeeded runs.
+   */
+  succeeded: boolean().notNull().default(false),
+  /** Ids of the rules that threw (or whose findings could not be applied) in this run. */
+  failedRules: text().array().notNull().default(sql`'{}'::text[]`),
+  /** `<ruleId>: <message>` lines, capped at 4 KiB. */
   error: text(),
 });
 
