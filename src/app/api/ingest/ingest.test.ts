@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, db } from "@/db/client";
-import { events, sources, trafficMinutes } from "@/db/schema";
+import { events, sources, trafficMinutes, trafficTopIps } from "@/db/schema";
 import { ingestRateLimiter } from "@/server/ingest/rate-limit";
 import { createSource } from "@/server/sources/service";
 import { uniq } from "@/test/db";
@@ -152,6 +152,66 @@ describe("POST /api/ingest/events", () => {
       .where(and(eq(trafficMinutes.sourceId, source.id), eq(trafficMinutes.minute, new Date(minute))));
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ status2xx: 10, status3xx: 1, status4xx: 2, count401: 1, count404: 1, avgMs: 12, maxMs: 80 });
+  });
+
+  function summaryEvent(minute: string, n: { ok: number; avg?: number; requests?: number }) {
+    return valid({
+      kind: "http.summary",
+      ip: null,
+      attributes: {
+        minute,
+        status: { "2xx": n.ok, "3xx": 0, "4xx": 0, "5xx": 0 },
+        counts: { "401": 0, "403": 0, "404": 0, "429": 0 },
+        avgMs: n.avg ?? 10,
+        maxMs: n.avg ?? 10,
+        topIps: [{ ip: "203.0.113.77", requests: n.requests ?? 1, errors4xx: 0 }],
+      },
+    });
+  }
+
+  const currentMinute = () => new Date(Math.floor(Date.now() / 60_000) * 60_000 - 60_000).toISOString();
+
+  it("over-int4 http.summary counters are rejected per event; the rest of the batch is accepted", async () => {
+    const { key } = await newSource();
+    const minute = currentMinute();
+    const body = {
+      events: [
+        summaryEvent(minute, { ok: 1, requests: 3_000_000_000 }),
+        valid(),
+        summaryEvent(minute, { ok: 2_147_483_648 }),
+        summaryEvent(minute, { ok: 1, avg: 3e9 }),
+        summaryEvent(minute, { ok: 5 }),
+      ],
+    };
+    const res = await postEvents(request("/api/ingest/events", key, body));
+    expect(res.status).toBe(200);
+    const { results } = (await res.json()) as { results: { status: string; reason?: string }[] };
+    expect(results.map((r) => [r.status, r.reason])).toEqual([
+      ["rejected", "invalid_entry"],
+      ["accepted", undefined],
+      ["rejected", "invalid_entry"],
+      ["rejected", "invalid_entry"],
+      ["accepted", undefined],
+    ]);
+  });
+
+  it("summaries whose sums exceed int4 saturate at 2147483647 instead of failing", async () => {
+    const { source, key } = await newSource();
+    const minute = currentMinute();
+    const big = 2_000_000_000;
+    for (const _ of [1, 2]) {
+      const res = await postEvents(request("/api/ingest/events", key, { events: [summaryEvent(minute, { ok: big, requests: big })] }));
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { results: { status: string }[] }).results[0]!.status).toBe("accepted");
+    }
+    const [row] = await db
+      .select()
+      .from(trafficMinutes)
+      .where(and(eq(trafficMinutes.sourceId, source.id), eq(trafficMinutes.minute, new Date(minute))));
+    expect(row!.status2xx).toBe(2_147_483_647);
+    expect(row!.avgMs).toBe(10);
+    const [ip] = await db.select().from(trafficTopIps).where(eq(trafficTopIps.sourceId, source.id));
+    expect(ip!.requests).toBe(2_147_483_647);
   });
 
   it("601st request in a minute → 429 rate_limited with Retry-After", async () => {

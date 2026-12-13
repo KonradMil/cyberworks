@@ -219,17 +219,22 @@ const utcTimestamp = z.iso.datetime();
 
 const count = z.int().min(0);
 
+/** Largest value of a Postgres `integer` (int4): the traffic tables' counters. */
+export const INT4_MAX = 2_147_483_647;
+/** `http.summary` counters land in int4 columns, so larger values are `invalid_entry` (not a failed batch). */
+const int4Count = z.int().min(0).max(INT4_MAX);
+
 /** `http.summary`: one source's traffic for one UTC minute. Strict: no extra keys anywhere. */
 export const httpSummarySchema = z.strictObject({
   /** Start of the minute, ISO 8601 UTC. */
   minute: utcTimestamp,
-  status: z.strictObject({ "2xx": count, "3xx": count, "4xx": count, "5xx": count }),
-  counts: z.strictObject({ "401": count, "403": count, "404": count, "429": count }),
+  status: z.strictObject({ "2xx": int4Count, "3xx": int4Count, "4xx": int4Count, "5xx": int4Count }),
+  counts: z.strictObject({ "401": int4Count, "403": int4Count, "404": int4Count, "429": int4Count }),
   /** Whole milliseconds (round before sending). */
-  avgMs: count,
-  maxMs: count,
+  avgMs: int4Count,
+  maxMs: int4Count,
   topIps: z
-    .array(z.strictObject({ ip: z.string().max(256), requests: count, errors4xx: count }))
+    .array(z.strictObject({ ip: z.string().max(256), requests: int4Count, errors4xx: int4Count }))
     .max(HTTP_SUMMARY_MAX_TOP_IPS),
 });
 export type HttpSummaryAttributes = z.infer<typeof httpSummarySchema>;

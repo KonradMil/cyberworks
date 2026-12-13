@@ -1,12 +1,12 @@
 /**
  * Event store for ingest. Idempotent per (sourceId, id): a retried batch reports `duplicate` and writes nothing.
  * Accepted `http.summary` events also feed `traffic_minutes` / `traffic_top_ips` (duplicates do not, so retries
- * never double-count traffic).
+ * never double-count traffic). Counters are capped at int4 by the contract and sums saturate at {@link INT4_MAX}.
  */
 import { sql } from "drizzle-orm";
 import { db, type Transaction } from "@/db/client";
 import { events } from "@/db/schema";
-import type { HttpSummaryAttributes, NormalisedEvent } from "./contract";
+import { INT4_MAX, type HttpSummaryAttributes, type NormalisedEvent } from "./contract";
 import { lookupGeo } from "./geo";
 
 export type StoreStatus = "accepted" | "duplicate";
@@ -75,18 +75,18 @@ async function upsertTraffic(tx: Transaction, sourceId: string, s: HttpSummaryAt
     values (${sourceId}::uuid, ${minute}::timestamptz, ${s.status["2xx"]}, ${s.status["3xx"]}, ${s.status["4xx"]}, ${s.status["5xx"]},
       ${s.counts["401"]}, ${s.counts["403"]}, ${s.counts["404"]}, ${s.counts["429"]}, ${s.avgMs}, ${s.maxMs})
     on conflict (source_id, minute) do update set
-      status2xx = t.status2xx + excluded.status2xx,
-      status3xx = t.status3xx + excluded.status3xx,
-      status4xx = t.status4xx + excluded.status4xx,
-      status5xx = t.status5xx + excluded.status5xx,
-      count401 = t.count401 + excluded.count401,
-      count403 = t.count403 + excluded.count403,
-      count404 = t.count404 + excluded.count404,
-      count429 = t.count429 + excluded.count429,
+      status2xx = least(t.status2xx::bigint + excluded.status2xx, ${INT4_MAX}),
+      status3xx = least(t.status3xx::bigint + excluded.status3xx, ${INT4_MAX}),
+      status4xx = least(t.status4xx::bigint + excluded.status4xx, ${INT4_MAX}),
+      status5xx = least(t.status5xx::bigint + excluded.status5xx, ${INT4_MAX}),
+      count401 = least(t.count401::bigint + excluded.count401, ${INT4_MAX}),
+      count403 = least(t.count403::bigint + excluded.count403, ${INT4_MAX}),
+      count404 = least(t.count404::bigint + excluded.count404, ${INT4_MAX}),
+      count429 = least(t.count429::bigint + excluded.count429, ${INT4_MAX}),
       avg_ms = coalesce(round(
-        (t.avg_ms::numeric * (t.status2xx + t.status3xx + t.status4xx + t.status5xx)
-          + excluded.avg_ms::numeric * (excluded.status2xx + excluded.status3xx + excluded.status4xx + excluded.status5xx))
-        / nullif(t.status2xx + t.status3xx + t.status4xx + t.status5xx
+        (t.avg_ms::numeric * (t.status2xx::numeric + t.status3xx + t.status4xx + t.status5xx)
+          + excluded.avg_ms::numeric * (excluded.status2xx::numeric + excluded.status3xx + excluded.status4xx + excluded.status5xx))
+        / nullif(t.status2xx::numeric + t.status3xx + t.status4xx + t.status5xx
           + excluded.status2xx + excluded.status3xx + excluded.status4xx + excluded.status5xx, 0)
       )::integer, greatest(t.avg_ms, excluded.avg_ms)),
       max_ms = greatest(t.max_ms, excluded.max_ms)
@@ -96,8 +96,8 @@ async function upsertTraffic(tx: Transaction, sourceId: string, s: HttpSummaryAt
   const byIp = new Map<string, { requests: number; errors4xx: number }>();
   for (const entry of s.topIps) {
     const acc = byIp.get(entry.ip) ?? { requests: 0, errors4xx: 0 };
-    acc.requests += entry.requests;
-    acc.errors4xx += entry.errors4xx;
+    acc.requests = Math.min(acc.requests + entry.requests, INT4_MAX);
+    acc.errors4xx = Math.min(acc.errors4xx + entry.errors4xx, INT4_MAX);
     byIp.set(entry.ip, acc);
   }
   if (byIp.size === 0) return;
@@ -106,7 +106,7 @@ async function upsertTraffic(tx: Transaction, sourceId: string, s: HttpSummaryAt
     insert into traffic_top_ips as t (source_id, minute, ip, requests, errors4xx)
     values ${sql.join(rows, sql`, `)}
     on conflict (source_id, minute, ip) do update set
-      requests = t.requests + excluded.requests,
-      errors4xx = t.errors4xx + excluded.errors4xx
+      requests = least(t.requests::bigint + excluded.requests, ${INT4_MAX}),
+      errors4xx = least(t.errors4xx::bigint + excluded.errors4xx, ${INT4_MAX})
   `);
 }
