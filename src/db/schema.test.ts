@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { createTestDb, uniq } from "@/test/db";
 import { alerts } from "./schema";
@@ -53,5 +53,19 @@ describe("alerts partial unique index (ruleId, groupKey) where state <> 'closed'
     const ruleId = uniq("rule");
     await db.insert(alerts).values(openAlert(ruleId, "ip:198.51.100.1"));
     await expect(db.insert(alerts).values(openAlert(ruleId, "ip:198.51.100.2"))).resolves.toBeDefined();
+  });
+});
+
+describe("time indexes for retention and listing", () => {
+  it.each([
+    ["events", "events_occurred_at_idx", "(occurred_at)"],
+    ["traffic_minutes", "traffic_minutes_minute_idx", "(minute)"],
+    ["traffic_top_ips", "traffic_top_ips_minute_idx", "(minute)"],
+  ])("%s has %s on %s", async (table, name, columns) => {
+    const rows = await db.execute<{ indexdef: string }>(
+      sql`select indexdef from pg_indexes where schemaname = 'public' and tablename = ${table} and indexname = ${name}`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.indexdef).toContain(`USING btree ${columns}`);
   });
 });

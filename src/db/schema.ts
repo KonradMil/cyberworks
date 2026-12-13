@@ -103,6 +103,8 @@ export const events = pgTable(
     index("events_actor_sub_occurred_at_idx").on(t.actorSub, t.occurredAt),
     index("events_actor_key_occurred_at_idx").on(t.actorKey, t.occurredAt),
     index("events_source_id_occurred_at_idx").on(t.sourceId, t.occurredAt),
+    // Retention deletes by age and the unfiltered newest-first list.
+    index("events_occurred_at_idx").on(t.occurredAt),
   ],
 );
 
@@ -125,7 +127,11 @@ export const trafficMinutes = pgTable(
     avgMs: integer().notNull().default(0),
     maxMs: integer().notNull().default(0),
   },
-  (t) => [primaryKey({ columns: [t.sourceId, t.minute] })],
+  (t) => [
+    primaryKey({ columns: [t.sourceId, t.minute] }),
+    // Retention deletes by minute alone (the PK leads with source_id).
+    index("traffic_minutes_minute_idx").on(t.minute),
+  ],
 );
 
 /** Top client IPs per source and minute (90-day retention, carries IPs). */
@@ -140,7 +146,11 @@ export const trafficTopIps = pgTable(
     requests: integer().notNull().default(0),
     errors4xx: integer().notNull().default(0),
   },
-  (t) => [primaryKey({ columns: [t.sourceId, t.minute, t.ip] })],
+  (t) => [
+    primaryKey({ columns: [t.sourceId, t.minute, t.ip] }),
+    // Retention deletes by minute alone (the PK leads with source_id).
+    index("traffic_top_ips_minute_idx").on(t.minute),
+  ],
 );
 
 /** Grouped alerts: at most one non-closed alert per (ruleId, groupKey). */
