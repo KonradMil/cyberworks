@@ -1,0 +1,18 @@
+# Local infrastructure for WatchWorks: Postgres 17 on localhost:54339 (user/password/db: watchworks).
+# Mailpit is NOT started here: the one from the mikroapps/Bookworks setup already runs on this machine
+# (SMTP localhost:54325, UI http://localhost:54326).
+# WATCHWORKS_DB_PORT overrides the host port when 54339 is taken (then change DATABASE_URL to match).
+services:
+  db:
+    image: postgres:17
+    ports:
+      - "${WATCHWORKS_DB_PORT:-54339}:5432"
+    environment:
+      POSTGRES_USER: watchworks
+      POSTGRES_PASSWORD: watchworks
+      POSTGRES_DB: watchworks
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

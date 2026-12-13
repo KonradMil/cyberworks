@@ -1,0 +1,272 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/*
+ * WatchWorks in "Noc", the shared mikroapps look (approved mockup: the portal's docs/design/noc.html, screen
+ * "W aplikacji"). Dark only: <html class="dark">. Recipe: /Users/konrad/Projects/kanbanworks/docs/noc-migration.md.
+ */
+
+/* ==================================================================================================================
+ * Shared Noc tokens – copied from the portal (microapps src/app/globals.css); change there first.
+ * Utilities: bg-canvas bg-surface bg-surface-2 bg-surface-3 · text-fg text-fg-2 text-fg-3 · border-line border-line-2 ·
+ * bg-signal text-signal text-on-signal · bg-glass bg-glass-strong bg-wash bg-row-hover · text-mark-ink ·
+ * ok / warn / err / info (+ info-text, err-text) · rounded-sm 8 / rounded-lg 12 / rounded-xl 18 · ease-noc ·
+ * shadow-pop shadow-dialog · animate-noc-pop / -rise · text-xs 13 / text-sm 14 / text-base 16 / text-xl 20 ·
+ * the `rail:` breakpoint (900 px). shadcn/ui names (bg-card, text-muted-foreground …) map onto them.
+ * ================================================================================================================ */
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #090b10;
+  --surface: #11141b;
+  --surface-2: #171b24;
+  --surface-3: #1f2430;
+  --text: #eceef3;
+  --text-2: #9aa1b1;
+  /* The mockup's #6B7385 lifted to keep ≥ 4.5:1 on every surface up to --surface-3. */
+  --text-3: #838b9d;
+  --line: rgb(255 255 255 / 0.08);
+  --line-2: rgb(255 255 255 / 0.16);
+  /* The portal's signal colour; an app sets its own (WatchWorks: below, after the shared block). */
+  --signal: #d4f24a;
+  --on-signal: #0b0d12;
+  /* Second glow of the page background (top right). */
+  --glow: #7f9cff;
+  --ok: #4be38a;
+  --warn: #ffb000;
+  --err: #ff6b70;
+  --info: #7f9cff;
+  /* Text tints that stay readable on the status washes. */
+  --info-text: #afc0ff;
+  --err-text: #ffb3b5;
+  /* Ink drawn on app marks and avatars (every accent keeps ≥ 4.5:1 under it). */
+  --mark-ink: #0f1115;
+  --r-s: 8px;
+  --r-m: 12px;
+  --r-l: 18px;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Faint white washes: a footer band, a hovered row. */
+  --wash: rgb(255 255 255 / 0.015);
+  --row-hover: rgb(255 255 255 / 0.02);
+  /* Translucent bars over the page (rail, mobile top bar), used with a backdrop blur. */
+  --glass: rgb(14 17 23 / 0.65);
+  --glass-strong: rgb(9 11 16 / 0.82);
+  --pop-shadow: 0 24px 48px -12px #000;
+  --dialog-shadow: 0 40px 80px -20px #000;
+
+  /* shadcn/ui semantic tokens → Noc */
+  --radius: var(--r-m);
+  --background: var(--bg);
+  --foreground: var(--text);
+  --card: var(--surface);
+  --card-foreground: var(--text);
+  --popover: var(--surface-2);
+  --popover-foreground: var(--text);
+  --primary: var(--signal);
+  --primary-foreground: var(--on-signal);
+  --secondary: var(--surface-2);
+  --secondary-foreground: var(--text);
+  --muted: var(--surface-2);
+  --muted-foreground: var(--text-2);
+  --accent: var(--surface-3);
+  --accent-foreground: var(--text);
+  --destructive: var(--err);
+  --border: var(--line);
+  --input: var(--line-2);
+  --ring: var(--signal);
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  /* Noc */
+  --color-canvas: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-fg: var(--text);
+  --color-fg-2: var(--text-2);
+  --color-fg-3: var(--text-3);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-signal: var(--signal);
+  --color-on-signal: var(--on-signal);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-err: var(--err);
+  --color-info: var(--info);
+  --color-info-text: var(--info-text);
+  --color-err-text: var(--err-text);
+  --color-mark-ink: var(--mark-ink);
+  --color-glass: var(--glass);
+  --color-wash: var(--wash);
+  --color-row-hover: var(--row-hover);
+  --color-glass-strong: var(--glass-strong);
+  --radius-sm: var(--r-s);
+  --radius-md: 10px;
+  --radius-lg: var(--r-m);
+  --radius-xl: var(--r-l);
+  --radius-2xl: 20px;
+  --ease-noc: var(--ease);
+  --font-sans: var(--font-inter-tight), system-ui, sans-serif;
+  --shadow-pop: var(--pop-shadow);
+  --shadow-dialog: var(--dialog-shadow);
+
+  /* shadcn/ui */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+/*
+ * Type ramp: nothing below 13 px for running text. `text-xs` = meta (13 px), `text-sm` = secondary lines (14 px),
+ * `text-base` = body (16 px), `text-xl` = tile titles (20 px). Page titles use explicit sizes (PageHeader).
+ * `rail` = the width from which the navigation rail is shown (below it: the top bar and a drawer).
+ */
+@theme {
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.4;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --breakpoint-rail: 56.25rem;
+  --animate-noc-pop: noc-pop 0.16s var(--ease);
+  --animate-noc-rise: noc-rise 0.25s var(--ease);
+  --animate-noc-float: noc-float 6s ease-in-out infinite;
+
+  @keyframes noc-pop {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+    }
+  }
+  @keyframes noc-rise {
+    from {
+      opacity: 0;
+      transform: translateY(12px) scale(0.98);
+    }
+  }
+  @keyframes noc-float {
+    50% {
+      transform: translateY(-8px);
+    }
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    background: var(--bg);
+  }
+  body {
+    min-height: 100vh;
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-weight: 500;
+    font-size: 1rem;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    caret-color: var(--signal);
+    /* Two soft glows over the graphite ground: the page glow top right, the signal colour top left. */
+    background:
+      radial-gradient(900px 520px at 88% -12%, color-mix(in srgb, var(--glow), transparent 84%), transparent 62%),
+      radial-gradient(700px 420px at 18% 4%, color-mix(in srgb, var(--signal), transparent 93%), transparent 60%),
+      var(--bg);
+    background-attachment: fixed;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--signal), transparent 60%);
+    color: var(--text);
+  }
+  :focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+  }
+  a {
+    text-underline-offset: 0.2em;
+    text-decoration-color: var(--line-2);
+  }
+  a:hover {
+    text-decoration-color: currentColor;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--signal);
+  }
+  /* Dates, counts and sequence numbers line up in columns. */
+  table,
+  time {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ==================================================================================================================
+ * WatchWorks – what differs from the portal. Keep this block small: the signal colour, its glow, and the few
+ * app-specific rules that cannot live in a component.
+ * ================================================================================================================ */
+
+:root {
+  /* WatchWorks' signal colour (provisional: not yet in the portal's APP_ACCENTS) and the page glow in the same hue. */
+  --signal: #3ee6b5;
+  --on-signal: #0b0d12;
+  --glow: #3ee6b5;
+  /* Height of the shell above the content: the mobile top bar below the `rail` breakpoint, nothing beside the rail. */
+  --shell-top: 3.5rem;
+}
+@media (min-width: 56.25rem) {
+  :root {
+    --shell-top: 0px;
+  }
+}
+
+@layer base {
+  /* Links inside running text (descriptions, hints): ink with a signal underline, thicker on hover. */
+  :where(.prose, [data-prose], p) a:where([href]):not([class*="no-underline"]),
+  a[data-text-link] {
+    color: var(--text);
+    text-decoration-line: underline;
+    text-decoration-color: var(--signal);
+    text-decoration-thickness: 2px;
+  }
+  :where(.prose, [data-prose], p) a:where([href]):not([class*="no-underline"]):hover,
+  a[data-text-link]:hover {
+    text-decoration-thickness: 3px;
+  }
+  /* Thin dark scrollbars (tables scroll sideways, lists and dialogs vertically). */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--surface-3) transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
