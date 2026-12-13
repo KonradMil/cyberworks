@@ -194,7 +194,7 @@ W Polsce adresy są zmienne nawet w biurze, więc lista „znanych adresów” n
 - Do serwerów wchodzimy przez niego (`ssh -J`, ProxyJump). Na każdym serwerze zapora wpuszcza SSH dla kont
   administracyjnych tylko z adresu serwera pośredniczącego. SFTP klientów zostaje otwarte jak dziś (osobne konta,
   bez powłoki).
-- Na serwerze pośredniczącym działa panel serwerów ServerWorks (osobny projekt:
+- Na serwerze pośredniczącym działa panel serwerów ServerWorks (osobny projekt, repozytorium `KonradMil/serverworks`:
   `docs/superpowers/specs/2026-12-13-serverworks-design.md`), dostępny tylko przez tunel SSH na `localhost`.
 - Reguła: **udane logowanie administracyjne SSH nie z adresu serwera pośredniczącego = krytyczny (SMS)** – przy
   działającej zaporze nie powinno się zdarzyć nigdy, więc nie daje fałszywych alarmów. Ustawienie `tunnelIps` w
