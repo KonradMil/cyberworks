@@ -13,7 +13,7 @@ import { authConfigFromEnv, type AuthConfig } from "./config";
 
 export const ORGANIZATION_CLAIM = "https://mikroapps.pl/claims/organization";
 export const ORGANIZATION_HINT_PARAM = "organization_hint";
-export const SCOPE = "openid profile email organization";
+export const SCOPE = "openid profile organization";
 export const BACKCHANNEL_LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout";
 
 const DISCOVERY_TTL_MS = 60 * 60 * 1000;

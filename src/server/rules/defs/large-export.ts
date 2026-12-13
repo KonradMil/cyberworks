@@ -1,6 +1,7 @@
 /**
  * Spec §8: an unusually large data export – more than 3× the account's 30-day median (precomputed by `loadWindow`,
- * {@link HistoryReader.exportMedian}, over exports before the window) or more than 10 000 records. Keyed by account.
+ * {@link HistoryReader.exportMedian}, over exports before the window) or more than 10 000 records. Exports below
+ * `minRecords` (100) never fire – a tiny median would otherwise flag a 4-record export. Keyed by account.
  */
 import { z } from "zod";
 import { t } from "@/i18n";
@@ -10,6 +11,7 @@ import { groupBy, refsOf, sourceIdsOf, windowMinutesSchema } from "../util";
 
 const paramsSchema = z.object({
   multiplier: z.number().gt(1),
+  minRecords: z.number().int().min(1),
   maxRecords: z.number().int().min(1),
   lookbackDays: z.number().int().min(1).max(90),
   windowMinutes: windowMinutesSchema,
@@ -25,7 +27,7 @@ function recordsOf(e: EventRow): number | null {
 export const largeExport: RuleDef<Params> = {
   id: "large-export",
   severity: "warning",
-  defaults: { multiplier: 3, maxRecords: 10_000, lookbackDays: 30, windowMinutes: 10 },
+  defaults: { multiplier: 3, minRecords: 100, maxRecords: 10_000, lookbackDays: 30, windowMinutes: 10 },
   paramsSchema,
   kinds: ["data.export"],
   attributeKeys: ["records"],
@@ -37,7 +39,7 @@ export const largeExport: RuleDef<Params> = {
       const median = history.exportMedian(account);
       const large = group.filter((e) => {
         const records = recordsOf(e);
-        if (records === null) return false;
+        if (records === null || records < params.minRecords) return false;
         return records > params.maxRecords || (median !== null && records > params.multiplier * median);
       });
       if (large.length === 0) continue;

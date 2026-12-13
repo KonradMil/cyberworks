@@ -107,8 +107,10 @@ repozytorium), na produkcji w zmiennych Railway. Sekretów nie commitujemy.
 | Dostęp do panelu | `WATCHWORKS_ORGANIZATION_ID`, `WATCHWORKS_BOOTSTRAP_SUBJECT` |
 | Powiadomienia | `WATCHWORKS_PUBLIC_URL` (linki w e-mailach i SMS, domyślnie `APP_URL`), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `SMSAPI_TOKEN`, `SMSAPI_SENDER` |
 
-Web i worker korzystają z tego samego `.env` / tych samych zmiennych; worker potrzebuje co najmniej bazy, zmiennych
-powiadomień (SMTP, SMSAPI, `MAIL_FROM`) i adresu do linków (`WATCHWORKS_PUBLIC_URL` / `APP_URL`).
+Web i worker korzystają z tego samego `.env` / tych samych zmiennych. Worker **nie wystartuje** (kod wyjścia 1,
+komunikat z nazwami brakujących zmiennych, bez wartości) bez: `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM`, adresu do linków
+(`WATCHWORKS_PUBLIC_URL` / `APP_URL`), `SMTP_PASS` gdy ustawiono `SMTP_USER`, oraz `SMSAPI_TOKEN`, gdy którykolwiek
+odbiorca ma włączone SMS. Lokalnie wystarczy wspólny Mailpit (`SMTP_HOST=localhost`, `SMTP_PORT=54325`).
 
 ## Dostęp do panelu i operatorzy
 
@@ -123,7 +125,9 @@ Jest jedna rola – każdy operator ma te same prawa. Logowania do panelu (`pane
 `watchworks`.
 
 **Pierwszy operator**: dopóki tabela `operators` jest pusta, osoba o `sub` = `WATCHWORKS_BOOTSTRAP_SUBJECT`
-(z właściwej firmy) zostaje wpuszczona i dopisana jako pierwszy operator. Potem listą zarządza się z linii komend:
+(z właściwej firmy) zostaje wpuszczona i dopisana jako pierwszy operator. Gdy pierwszy operator już istnieje,
+**wyczyść `WATCHWORKS_BOOTSTRAP_SUBJECT`** (pusta wartość w `.env` / usuń zmienną w Railway). Potem listą zarządza się
+z linii komend:
 
 ```bash
 pnpm operators add <sub> Jan Kowalski   # dodaje (albo zmienia nazwę)
@@ -165,7 +169,7 @@ Worker (`pnpm worker`, `src/jobs/worker.ts`) obsługuje kolejki pg-boss (`src/jo
 
 | Zadanie | Kiedy | Co robi |
 |---|---|---|
-| `rules.run` | co minutę (cron `* * * * *`) | ocenia włączone reguły na oknie ostatnich zdarzeń i ruchu, otwiera lub dopisuje alarmy grupowane po (reguła, klucz), kolejkuje powiadomienia; przebiegi nigdy się nie nakładają (`exclusive`) |
+| `rules.run` | co minutę (cron `* * * * *`) | ocenia włączone reguły na oknie ostatnich zdarzeń i ruchu, otwiera lub dopisuje alarmy grupowane po (reguła, klucz), kolejkuje powiadomienia; zamknięty alarm nie wraca z tych samych zdarzeń (nowy alarm otwiera dopiero zdarzenie, które dotarło po zamknięciu; reguły ruchu milczą przez swoje okno, „źródło milczy” – do następnego zgłoszenia źródła); przebiegi nigdy się nie nakładają (`exclusive`) |
 | `alerts.notify` | po otwarciu lub eskalacji alarmu | e-mail do odbiorców z „wszystkie alarmy”, SMS (SMSAPI) tylko przy alarmach krytycznych; ponawianie błędów chwilowych 5 razy z rosnącym odstępem od 30 s; dziennik dostaw (`alert_deliveries`) chroni przed ponownym wysłaniem tej samej wiadomości |
 | `digest.send` | codziennie **07:00 Europe/Warsaw** (cron `0 7 * * *`) | poranne podsumowanie e-mailem: otwarte alarmy, nowe alarmy z okresu, milczące źródła, najaktywniejsze adresy z błędami 4xx; okres od poprzedniej 07:00 czasu lokalnego (23/25 h przy zmianie czasu) |
 | `retention.run` | codziennie **03:30 Europe/Warsaw** (cron `30 3 * * *`) | polityka przechowywania (niżej) |
@@ -183,6 +187,7 @@ Strefy czasowe liczy pg-boss (`tz`) i `date-fns-tz`, z uwzględnieniem zmiany cz
 | Najaktywniejsze adresy z ruchu (`traffic_top_ips` – mają adresy IP) | 90 dni |
 | Liczniki ruchu bez adresów (`traffic_minutes`) | **13 miesięcy** |
 | Zamknięte alarmy (wg ostatniego wystąpienia) i przebiegi reguł (`rule_runs`) | 13 miesięcy |
+| Wyciszenia z datą końca (`mutes`) | 30 dni po wygaśnięciu (bezterminowe zostają do usunięcia) |
 | Otwarte i potwierdzone alarmy | bez limitu, dopóki nie zostaną zamknięte |
 | Wygasłe sesje operatorów i zapamiętane identyfikatory wylogowań | po wygaśnięciu |
 
@@ -198,10 +203,21 @@ Alarmy WatchWorks nie powiedzą, że WatchWorks nie działa. Do tego służy pub
 
 ```
 GET /api/health
-200 {"db":"ok","rules":"ok"}
-503 {"db":"ok","rules":"fail"}   – żaden przebieg rules.run nie skończył się w ostatnich 5 minutach (także zaraz po wdrożeniu)
-503 {"db":"fail","rules":"fail"} – baza nie odpowiada albo odpowiada wolniej niż 2 s
+200 {"db":"ok","rules":"ok","notify":"ok"}
+503 {"db":"ok","rules":"fail","notify":"ok"}     – patrz „rules” niżej
+503 {"db":"ok","rules":"ok","notify":"fail"}     – patrz „notify” niżej
+503 {"db":"fail","rules":"fail","notify":"fail"} – baza nie odpowiada albo odpowiada wolniej niż 2 s
 ```
+
+- `rules: fail` – żaden **udany** przebieg `rules.run` nie skończył się w ostatnich 5 minutach (także zaraz po
+  wdrożeniu). Udany = okno zdarzeń się wczytało i każda reguła została oceniona; przebieg, w którym nie dało się
+  wczytać okna (np. błąd bazy), jest zapisany w `rule_runs` z błędem, ale się nie liczy. `rules` jest też `fail`,
+  gdy któraś reguła zgłosiła błąd w każdym przebiegu z ostatnich 10 minut (nazwy reguł i błędy: `rule_runs.failed_rules`
+  / `rule_runs.error`, ucięte do 4 KiB).
+- `notify: fail` – otwarty lub potwierdzony, niewyciszony alarm czeka na powiadomienie (waga powyżej już
+  powiadomionej) dłużej niż 15 minut (SMTP / SMSAPI nie działa albo jest źle ustawione, worker stoi), **albo** żaden
+  odbiorca nie ma adresu e-mail z zaznaczonym „E-mail o każdym alarmie”. Ten sam warunek pokazuje czerwony baner na
+  stronie Przegląd.
 
 Odpowiedź nie zawiera żadnych danych ani treści błędów, ma `Cache-Control: no-store`.
 
@@ -209,7 +225,7 @@ Odpowiedź nie zawiera żadnych danych ani treści błędów, ma `Cache-Control:
 Better Stack Uptime) na `https://<host-watchworks>/api/health` co **1–5 minut** i alarmuj (e-mail / SMS z tej
 usługi) przy **każdym kodzie innym niż 200 albo braku odpowiedzi** (timeout). Kod `503` z `"rules":"fail"` oznacza
 zwykle, że worker nie działa. Po świeżym wdrożeniu endpoint zwraca `503`, dopóki pierwszy `rules.run` się nie skończy
-(około minuty).
+(około minuty) – i dopóki w panelu nie ma odbiorcy e-maili.
 
 ## GeoIP (DB-IP Lite)
 

@@ -32,7 +32,8 @@ export const settings = {
     },
     allowedIps: {
       title: "Adresy dozwolone",
-      description: "Nasze serwery, Cloudflare i inne zaufane adresy (IP lub CIDR) – nie wywołują alarmów o adresach.",
+      description:
+        "Nasze serwery, Cloudflare i inne zaufane adresy (IP lub CIDR) – nie wywołują alarmów o adresach. Nie dotyczy logowania administracyjnego SSH: ono zawsze musi iść przez tunel.",
     },
     label: "Jeden adres lub zakres w wierszu",
     placeholder: "np. 203.0.113.10 albo 10.0.0.0/8",

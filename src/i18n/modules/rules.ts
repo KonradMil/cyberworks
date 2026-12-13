@@ -149,6 +149,7 @@ export const rules = {
     thresholdPercent: "Próg (%)",
     minRequests: "Najmniej żądań w oknie",
     multiplier: "Krotność mediany",
+    minRecords: "Najmniej rekordów, by zgłosić",
     maxRecords: "Limit rekordów",
     intervalMultiplier: "Krotność oczekiwanego odstępu",
     minSources: "Najmniej serwerów",

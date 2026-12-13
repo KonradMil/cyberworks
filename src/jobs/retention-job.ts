@@ -7,6 +7,7 @@
  * - `traffic_top_ips` (carry IPs): 90 days.
  * - `traffic_minutes` (counts, no IP), closed alerts (by `last_seen_at`) and `rule_runs`: 13 calendar months.
  *   Open and acknowledged alerts are kept regardless of age.
+ * - Mutes whose `until` passed more than 30 days ago (open-ended mutes stay until removed).
  * - Expired operator sessions and remembered logout-token ids.
  *
  * Cutoffs are computed in SQL (`now - interval '90 days'` / `'13 months'`). Deletes run in batches so a large
@@ -60,6 +61,7 @@ export interface RetentionResult {
   trafficMinutes: number;
   closedAlerts: number;
   ruleRuns: number;
+  mutes: number;
   sessions: number;
   logoutTokenIds: number;
 }
@@ -187,6 +189,13 @@ export async function runRetention(options: RetentionOptions = {}): Promise<Rete
     batchSize,
   );
 
+  const mutes = await deleteInBatches(
+    (n) => sql`
+      delete from mutes where id in (
+        select id from mutes where until is not null and until < (${at} - interval '30 days') limit ${n})`,
+    batchSize,
+  );
+
   const auth = await deleteExpiredAuthData(now);
 
   return {
@@ -197,6 +206,7 @@ export async function runRetention(options: RetentionOptions = {}): Promise<Rete
     trafficMinutes,
     closedAlerts,
     ruleRuns,
+    mutes,
     sessions: auth.sessions,
     logoutTokenIds: auth.logoutTokenIds,
   };

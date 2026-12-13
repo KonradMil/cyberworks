@@ -27,6 +27,14 @@ describe("large-export", () => {
     expect(run(rule, { events: [exportOf(20_000, { actorSub: null }), ev({ kind: "data.export", actorSub: "x" })] })).toEqual([]);
   });
 
+  it("never fires below minRecords (default 100), however small the median", () => {
+    const median10: HistoryReader = { ...noHistory, exportMedian: () => 10 };
+    expect(rule.defaults.minRecords).toBe(100);
+    expect(run(rule, { events: [exportOf(99)], history: median10 })).toEqual([]);
+    expect(run(rule, { events: [exportOf(100)], history: median10 })).toHaveLength(1);
+    expect(run(rule, { events: [exportOf(400)], history: median10 }, { minRecords: 500 })).toEqual([]);
+  });
+
   it("declares a 30-day look-back for the median", () => {
     expect(rule.needs?.(rule.defaults).exportLookbackDays).toBe(30);
   });

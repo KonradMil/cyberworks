@@ -22,8 +22,13 @@ describe("ssh-admin-outside-tunnel", () => {
     expect(run(rule, { events: [login("203.0.113.7")] })).toEqual([]);
   });
 
-  it("allowed IP is ignored; SFTP logins are not admin SSH", () => {
-    expect(run(rule, { events: [login("203.0.113.7")], settings: { ...tunnel, allowedIps: ["203.0.113.7"] } })).toEqual([]);
+  it("an allowed IP (our own address for other rules) is NOT exempt: admin SSH must come through the tunnel", () => {
+    const findings = run(rule, { events: [login("203.0.113.7")], settings: { ...tunnel, allowedIps: ["203.0.113.0/24"] } });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ groupKey: "ip:203.0.113.7", severity: "critical" });
+  });
+
+  it("SFTP logins are not admin SSH", () => {
     expect(run(rule, { events: [ev({ kind: "ssh.sftp.login.success", ip: "203.0.113.7" })], settings: tunnel })).toEqual([]);
   });
 

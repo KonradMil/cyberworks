@@ -10,10 +10,11 @@
 import { and, asc, desc, eq, gte, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { db } from "@/db/client";
-import { alerts, recipients, sources, trafficTopIps } from "@/db/schema";
+import { alerts, recipients, ruleSettings, sources, trafficTopIps } from "@/db/schema";
 import { t } from "@/i18n";
 import { BUSINESS_TIME_ZONE } from "@/server/rules/defs/admin-granted";
 import { sourceSilent } from "@/server/rules/defs/source-silent";
+import { resolveParams } from "@/server/rules/registry";
 import { INTERNAL_SOURCE_NAME } from "@/server/sources/service";
 import { alertUrl, formatLocal, publicUrl } from "./alerts";
 import { EmailTransportError, getEmailTransport, mailFrom, textToHtml, type EmailTransport } from "./email";
@@ -65,8 +66,10 @@ async function loadDigest(now: Date, start: Date, end: Date) {
     db.$count(alerts, newWhere),
   ]);
 
-  // Same test as the `source-silent` rule (default multiplier), evaluated at send time.
-  const multiplier = sourceSilent.defaults.intervalMultiplier;
+  // Same test as the `source-silent` rule with its stored params (invalid ones fall back to the defaults, as in
+  // the rules job), evaluated at send time.
+  const [stored] = await db.select({ params: ruleSettings.params }).from(ruleSettings).where(eq(ruleSettings.ruleId, sourceSilent.id));
+  const multiplier = resolveParams(sourceSilent, stored?.params).params.intervalMultiplier;
   const silent = await db
     .select({ name: sources.name, lastSeenAt: sources.lastSeenAt })
     .from(sources)

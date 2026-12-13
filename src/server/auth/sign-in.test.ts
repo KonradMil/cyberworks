@@ -57,7 +57,7 @@ describe("authorization request", () => {
     expect(`${url.origin}${url.pathname}`).toBe(`${ISSUER}/auth`);
     expect(p.get("client_id")).toBe("watchworks");
     expect(p.get("redirect_uri")).toBe("https://watchworks.test/api/auth/callback");
-    expect(p.get("scope")).toBe("openid profile email organization");
+    expect(p.get("scope")).toBe("openid profile organization");
     expect(p.get("code_challenge_method")).toBe("S256");
     expect(cookieValue).not.toContain(p.get("state"));
     expect(unseal<{ returnTo: string }>(cookieValue, LOGIN_COOKIE)!.returnTo).toBe("/alarmy?stan=open");

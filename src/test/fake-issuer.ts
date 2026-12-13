@@ -208,7 +208,7 @@ export class FakeIssuer {
       expires_in: 600,
       refresh_token: refresh,
       id_token: await this.idToken(user, nonce, tweaks),
-      scope: "openid profile email organization",
+      scope: "openid profile organization",
     };
   }
 

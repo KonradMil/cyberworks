@@ -93,6 +93,13 @@ function RailContent({
       </nav>
       <div className="border-line mt-auto flex flex-col gap-2 border-t pt-3.5">
         <UserMenu operator={operator} portalAccount={portalAccount} variant="row" />
+        <p className="text-fg-3 px-2.5 text-xs leading-snug">
+          {t.shellUi.geoAttribution.lead}{" "}
+          <a href={t.shellUi.geoAttribution.href} className="text-fg-2 hover:text-fg underline underline-offset-2" target="_blank" rel="noopener">
+            {t.shellUi.geoAttribution.link}
+          </a>{" "}
+          {t.shellUi.geoAttribution.license}
+        </p>
       </div>
     </>
   );

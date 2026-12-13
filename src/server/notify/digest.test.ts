@@ -1,7 +1,7 @@
 import { between, eq, ne } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, db } from "@/db/client";
-import { alerts, recipients, sources, trafficTopIps } from "@/db/schema";
+import { alerts, recipients, ruleSettings, sources, trafficTopIps } from "@/db/schema";
 import { createSource } from "@/server/sources/service";
 import { uniq } from "@/test/db";
 import { digestWindow, sendDigest } from "./digest";
@@ -150,6 +150,24 @@ describe("sendDigest", () => {
     expect(text).toContain(`${PUBLIC_URL}/alarmy/`);
     expect(m.html).toContain("<a href=");
     expect(m.html).not.toMatch(/<img|<script/);
+  });
+
+  it("judges silent sources with the stored source-silent multiplier, not the default", async () => {
+    const [saved] = await db.select().from(ruleSettings).where(eq(ruleSettings.ruleId, "source-silent"));
+    const [silentSource] = await db.select().from(sources).where(eq(sources.id, sourceId));
+    const silentPart = (text: string) => text.split("Milczące źródła")[1]!.split("Adresy IP")[0]!;
+    try {
+      // 10 min without a report at a 60 s interval: silent at 3×, not at 20×.
+      await db
+        .insert(ruleSettings)
+        .values({ ruleId: "source-silent", params: { intervalMultiplier: 20 } })
+        .onConflictDoUpdate({ target: ruleSettings.ruleId, set: { params: { intervalMultiplier: 20 } } });
+      await sendDigest({ now: NOW, email: mail, publicUrl: PUBLIC_URL });
+      expect(silentPart(mail.sentTo("anna@example.pl")[0]!.text)).not.toContain(silentSource!.name);
+    } finally {
+      if (saved) await db.update(ruleSettings).set(saved).where(eq(ruleSettings.ruleId, "source-silent"));
+      else await db.delete(ruleSettings).where(eq(ruleSettings.ruleId, "source-silent"));
+    }
   });
 
   it("skips sending when nobody has the digest", async () => {

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeDb, db } from "@/db/client";
-import { alertEvents, alerts, events, ruleRuns, trafficMinutes, trafficTopIps } from "@/db/schema";
+import { alertEvents, alerts, events, mutes, ruleRuns, trafficMinutes, trafficTopIps } from "@/db/schema";
 import { createSource } from "@/server/sources/service";
 import { uniq } from "@/test/db";
 import { mergeSummaries, runRetention } from "./retention-job";
@@ -175,6 +175,20 @@ describe("retention.run", () => {
 
     await db.delete(alerts).where(inArray(alerts.id, [closedRecent, openOld, ackOld]));
     await db.delete(ruleRuns).where(eq(ruleRuns.id, keptRun!.id));
+  });
+
+  it("purges mutes that expired more than 30 days ago; keeps younger, active and open-ended ones", async () => {
+    const ruleId = uniq("retention-mute");
+    const mute = (until: Date | null) => ({ ruleId, groupKey: uniq("g"), until, reason: "r", createdBy: "t" });
+    const rows = await db
+      .insert(mutes)
+      .values([mute(daysAgo(31)), mute(daysAgo(29)), mute(new Date(NOW.getTime() + 86_400_000)), mute(null)])
+      .returning({ id: mutes.id, until: mutes.until });
+    const result = await runRetention({ now: NOW });
+    expect(result.mutes).toBeGreaterThanOrEqual(1);
+    const left = await db.select({ id: mutes.id }).from(mutes).where(eq(mutes.ruleId, ruleId));
+    expect(left.map((r) => r.id).sort()).toEqual(rows.slice(1).map((r) => r.id).sort());
+    await db.delete(mutes).where(eq(mutes.ruleId, ruleId));
   });
 });
 
