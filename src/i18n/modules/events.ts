@@ -35,6 +35,7 @@ export const events = {
     country: "Kraj",
     role: "Rola",
     name: "Konto systemowe",
+    subject: "Identyfikator konta",
     userAgent: "Przeglądarka / klient",
     attributes: "Atrybuty",
     id: "Identyfikator",

@@ -102,12 +102,14 @@ export async function getAlert(id: string, now: Date = new Date()): Promise<Aler
       actorKey: events.actorKey,
       actorName: events.actorName,
       actorRole: events.actorRole,
+      operatorName: operators.name,
       target: events.target,
       attributes: events.attributes,
     })
     .from(alertEvents)
     .innerJoin(events, and(eq(events.sourceId, alertEvents.sourceId), eq(events.id, alertEvents.eventId)))
     .innerJoin(sources, eq(sources.id, events.sourceId))
+    .leftJoin(operators, eq(operators.subject, events.actorSub))
     .where(eq(alertEvents.alertId, id))
     .orderBy(desc(events.occurredAt), desc(events.id));
   const [{ count: linkedCount } = { count: 0 }] = await db

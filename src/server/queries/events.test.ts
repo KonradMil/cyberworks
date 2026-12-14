@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { closeDb, db } from "@/db/client";
-import { events, sources } from "@/db/schema";
+import { events, operators, sources } from "@/db/schema";
 import { uniq } from "@/test/db";
 import { decodeCursor, encodeCursor, listEvents } from "./events";
 
@@ -24,6 +24,20 @@ function row(sourceId: string, ip: string | null, minute: number, over: Partial<
 }
 
 describe("listEvents", () => {
+
+  it("names an event's account when it is a CyberWorks operator, and leaves other accounts unnamed", async () => {
+    const s = await newSource();
+    const known = uniq("sub");
+    const stranger = uniq("sub");
+    await db.insert(operators).values({ subject: known, name: "Anna Operator" });
+    await db.insert(events).values([row(s.id, null, 1, { actorSub: known }), row(s.id, null, 2, { actorSub: stranger }), row(s.id, null, 3)]);
+    const page = await listEvents({ sourceId: s.id });
+    const bySub = new Map(page.rows.map((r) => [r.actorSub, r.operatorName]));
+    expect(bySub.get(known)).toBe("Anna Operator");
+    expect(bySub.get(stranger)).toBeNull();
+    expect(bySub.get(null)).toBeNull();
+    expect(page.rows).toHaveLength(3);
+  });
   it("filters by IP (any accepted spelling) and pages with a stable cursor, ties included", async () => {
     const a = await newSource();
     const b = await newSource();

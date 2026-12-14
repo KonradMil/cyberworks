@@ -11,8 +11,9 @@ import { IpLink } from "./ip-link";
 
 const text = t.events;
 
+/** A known operator by name (the subject stays under „Szczegóły”); otherwise the raw subject, key or system account. */
 function actorOf(e: EventListRow): string | null {
-  return e.actorSub ?? (e.actorKey ? `${e.actorKey.slice(0, 12)}…` : null) ?? e.actorName;
+  return e.operatorName ?? e.actorSub ?? (e.actorKey ? `${e.actorKey.slice(0, 12)}…` : null) ?? e.actorName;
 }
 
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {
@@ -53,6 +54,7 @@ export function EventTable({ rows, showSource = true }: { rows: EventListRow[]; 
                   </Detail>
                   <Detail label={text.detailLabels.id}>{e.id}</Detail>
                   {e.country ? <Detail label={text.detailLabels.country}>{e.country}</Detail> : null}
+                  {e.operatorName && e.actorSub ? <Detail label={text.detailLabels.subject}>{e.actorSub}</Detail> : null}
                   {e.actorKey ? <Detail label={text.columns.actor}>{e.actorKey}</Detail> : null}
                   {e.actorRole ? <Detail label={text.detailLabels.role}>{e.actorRole}</Detail> : null}
                   {e.actorName ? <Detail label={text.detailLabels.name}>{e.actorName}</Detail> : null}

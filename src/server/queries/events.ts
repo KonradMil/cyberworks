@@ -8,7 +8,7 @@
  */
 import { and, desc, eq, gte, lt, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db/client";
-import { events, sources, type Severity } from "@/db/schema";
+import { events, operators, sources, type Severity } from "@/db/schema";
 import { normaliseIp } from "@/server/ingest/ip";
 import { isUuid } from "./util";
 
@@ -48,6 +48,8 @@ export interface EventListRow {
   actorKey: string | null;
   actorName: string | null;
   actorRole: string | null;
+  /** The operator's name when `actorSub` is one of CyberWorks' operators (portal subjects are shared across apps). */
+  operatorName: string | null;
   target: string | null;
   attributes: Record<string, unknown>;
 }
@@ -116,11 +118,13 @@ export async function listEvents(filters: EventFilters, cursor: string | null = 
       actorKey: events.actorKey,
       actorName: events.actorName,
       actorRole: events.actorRole,
+      operatorName: operators.name,
       target: events.target,
       attributes: events.attributes,
     })
     .from(events)
     .innerJoin(sources, eq(sources.id, events.sourceId))
+    .leftJoin(operators, eq(operators.subject, events.actorSub))
     .where(and(...where))
     .orderBy(desc(events.occurredAt), desc(events.sourceId), desc(events.id))
     .limit(limit + 1);
