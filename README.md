@@ -105,12 +105,15 @@ repozytorium), na produkcji w zmiennych Railway. Sekretów nie commitujemy.
 | Logowanie (OIDC) | `APP_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`; opcjonalnie `MIKROAPPS_URL`, `OIDC_REDIRECT_URI`, `OIDC_POST_LOGOUT_REDIRECT_URI` |
 | Adres klienta | `TRUSTED_PROXY_HOPS` – liczba zaufanych pośredników dopisujących się do `X-Forwarded-For` (0 = brak; na produkcji ustaw zawsze) |
 | Dostęp do panelu | `CYBERWORKS_ORGANIZATION_ID`, `CYBERWORKS_BOOTSTRAP_SUBJECT` |
-| Powiadomienia | `CYBERWORKS_PUBLIC_URL` (linki w e-mailach i SMS, domyślnie `APP_URL`), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `SMSAPI_TOKEN`, `SMSAPI_SENDER` |
+| Powiadomienia | `CYBERWORKS_PUBLIC_URL` (linki w e-mailach i SMS, domyślnie `APP_URL`), `APPMAILER_API_URL` + `APPMAILER_API_KEY` (produkcja) albo `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (lokalnie), `MAIL_FROM`, `SMSAPI_TOKEN`, `SMSAPI_SENDER` |
 
 Web i worker korzystają z tego samego `.env` / tych samych zmiennych. Worker **nie wystartuje** (kod wyjścia 1,
-komunikat z nazwami brakujących zmiennych, bez wartości) bez: `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM`, adresu do linków
-(`CYBERWORKS_PUBLIC_URL` / `APP_URL`), `SMTP_PASS` gdy ustawiono `SMTP_USER`, oraz `SMSAPI_TOKEN`, gdy którykolwiek
-odbiorca ma włączone SMS. Lokalnie wystarczy wspólny Mailpit (`SMTP_HOST=localhost`, `SMTP_PORT=54325`).
+komunikat z nazwami brakujących zmiennych, bez wartości) bez: kompletnego transportu e-mail, `MAIL_FROM`, adresu do
+linków (`CYBERWORKS_PUBLIC_URL` / `APP_URL`) oraz `SMSAPI_TOKEN`, gdy którykolwiek odbiorca ma włączone SMS. Transport
+wybiera `selectMailTransport` (`src/server/notify/email.ts`): ustawione oba `APPMAILER_API_URL` i `APPMAILER_API_KEY`
+→ API AppMailer przez HTTPS (produkcja – Railway blokuje wychodzący SMTP; `SMTP_*` wtedy niepotrzebne); żaden →
+SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_PASS` gdy ustawiono `SMTP_USER`); tylko jeden z nich → błąd konfiguracji.
+Lokalnie wystarczy wspólny Mailpit (`SMTP_HOST=localhost`, `SMTP_PORT=54325`).
 
 ## Dostęp do panelu i operatorzy
 

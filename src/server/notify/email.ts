@@ -1,10 +1,17 @@
 /**
  * Sending e-mail (port of KanbanWorks `src/server/email/*`: transport contract, SMTP transport over nodemailer,
- * in-memory transport for tests). Plain mail only: text + minimal HTML, no tracking pixels, no remote assets.
+ * AppMailer HTTP API transport, in-memory transport for tests). Plain mail only: text + minimal HTML, no tracking
+ * pixels, no remote assets.
  *
- * Environment: `SMTP_HOST`, `SMTP_PORT` (default 587), `SMTP_USER` / `SMTP_PASS` (optional), `MAIL_FROM`
- * (e.g. `CyberWorks <no-reply@…>`). Tests inject a transport (`setEmailTransport(createMemoryTransport())`).
- * The SMTP password is never logged: only the SMTP server's error text is kept.
+ * Transport selection – one place, {@link selectMailTransport}, used by {@link getEmailTransport} and by the worker's
+ * start-up check (config.ts):
+ * - `APPMAILER_API_URL` + `APPMAILER_API_KEY` both set → AppMailer HTTP API (production: Railway blocks outbound
+ *   SMTP); `SMTP_*` are then not needed anywhere;
+ * - neither set → SMTP: `SMTP_HOST`, `SMTP_PORT` (default 587), `SMTP_USER` / `SMTP_PASS` (optional) – local Mailpit;
+ * - exactly one set → configuration error naming the missing variable.
+ * `MAIL_FROM` (e.g. `CyberWorks <no-reply@…>`) is the sender for both. Tests inject a transport
+ * (`setEmailTransport(createMemoryTransport())`). Secrets (SMTP password, AppMailer key) never reach a log or an
+ * error message: only the SMTP server's error text, or the AppMailer status and error code, are kept.
  */
 import { createTransport } from "nodemailer";
 
@@ -21,10 +28,15 @@ export interface EmailMessage {
   subject: string;
   html: string;
   text: string;
+  /**
+   * Stable id of this one mail (e.g. alert + severity + recipient), ≤ 200 chars. The AppMailer API uses it to drop a
+   * resend of a mail that already went out; SMTP ignores it.
+   */
+  idempotencyKey?: string;
 }
 
 export interface EmailSendResult {
-  /** Provider message id (SMTP `Message-ID`). */
+  /** Provider message id (SMTP `Message-ID`, AppMailer message id). */
   messageId: string;
 }
 
@@ -33,9 +45,9 @@ export interface EmailTransport {
 }
 
 export class EmailTransportError extends Error {
-  /** Whether retrying later can succeed (temporary SMTP 4xx, connection problems). */
+  /** Whether retrying later can succeed (temporary SMTP 4xx, AppMailer 409/429/5xx, connection problems). */
   readonly retryable: boolean;
-  /** SMTP response code, when available. */
+  /** SMTP response code or AppMailer HTTP status, when available. */
   readonly responseCode?: number;
 
   constructor(message: string, options: { retryable: boolean; responseCode?: number; cause?: unknown }) {
@@ -188,12 +200,144 @@ export function createSmtpTransport(options: SmtpTransportOptions | { mailer: Ma
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Process-wide transport
+// AppMailer HTTP API transport
 
-/** E-mail is not configured (no `SMTP_HOST`): a permanent condition until the environment changes. */
+export const APPMAILER_TIMEOUT_MS = 15_000;
+
+export interface AppMailerTransportOptions {
+  /** AppMailer origin, e.g. `https://appmailer.example` (a trailing slash is stripped). */
+  url: string;
+  /** `am_live_…` – sent only in the `Authorization` header, never logged or put in an error. */
+  key: string;
+  /** Defaults to the global `fetch` (Node 22); tests inject a stub. */
+  fetch?: typeof fetch;
+}
+
+/** HTTP statuses worth retrying: mailbox not active yet (409), rate limit (429), server errors. */
+function appMailerRetryable(status: number): boolean {
+  return status === 409 || status === 429 || status >= 500;
+}
+
+export function createAppMailerTransport(options: AppMailerTransportOptions): EmailTransport {
+  const endpoint = `${options.url.replace(/\/+$/, "")}/api/v1/messages`;
+  const key = options.key;
+  const doFetch = options.fetch ?? globalThis.fetch;
+
+  return {
+    async send(message) {
+      assertValidEmailMessage(message);
+      const from = typeof message.from === "string" ? { address: message.from } : message.from;
+      const to = (Array.isArray(message.to) ? message.to : [message.to]).map((r) => (typeof r === "string" ? r : r.address));
+      const body = {
+        from: { email: from.address, ...(from.name ? { name: from.name } : {}) },
+        to,
+        subject: message.subject,
+        html: message.html,
+        text: message.text,
+        ...(message.idempotencyKey ? { idempotencyKey: message.idempotencyKey.slice(0, 200) } : {}),
+        trackOpens: false,
+        trackClicks: false,
+      };
+
+      let res: Response;
+      try {
+        res = await doFetch(endpoint, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(APPMAILER_TIMEOUT_MS),
+        });
+      } catch (err) {
+        // No `cause`: the fetch error is not needed and nothing request-related should travel with the error.
+        const timeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+        throw new EmailTransportError(`AppMailer API ${timeout ? "timeout" : "network error"}`, { retryable: true });
+      }
+
+      const payload = (await res.json().catch(() => null)) as { id?: unknown; code?: unknown } | null;
+      if (res.status === 200 || res.status === 202) {
+        if (typeof payload?.id !== "string" || payload.id === "") {
+          throw new EmailTransportError("AppMailer API accepted the message but returned no id", {
+            retryable: false,
+            responseCode: res.status,
+          });
+        }
+        return { messageId: payload.id };
+      }
+      // Only the status and AppMailer's machine-readable code – never its message, the key or the mail itself.
+      const code = typeof payload?.code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(payload.code) ? payload.code : "";
+      throw new EmailTransportError(`AppMailer API ${res.status}${code ? ` ${code}` : ""}`, {
+        retryable: appMailerRetryable(res.status),
+        responseCode: res.status,
+      });
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Transport selection and the process-wide transport
+
+export type MailTransportSelection =
+  | {
+      kind: "api";
+      url: string;
+      key: string;
+      /** Names of missing or invalid variables (empty = usable). Never values. */
+      problems: string[];
+    }
+  | {
+      kind: "smtp";
+      host: string;
+      port: number;
+      auth?: { user: string; pass: string };
+      /** Names of missing variables (empty = complete). Never values. */
+      problems: string[];
+    };
+
+const filled = (v: string | undefined) => (v !== undefined && v.trim() !== "" ? v.trim() : undefined);
+
+/** `https:` anywhere, plain `http:` only for local development and tests. */
+function validAppMailerUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" || (u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1"));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The one place that decides how e-mail is sent: AppMailer API when either `APPMAILER_*` variable is set (both
+ * required), SMTP otherwise. `problems` lists variable names that are missing or invalid for the selected transport.
+ */
+export function selectMailTransport(env: Record<string, string | undefined>): MailTransportSelection {
+  const apiUrl = filled(env.APPMAILER_API_URL);
+  const apiKey = filled(env.APPMAILER_API_KEY);
+  if (apiUrl || apiKey) {
+    const problems: string[] = [];
+    if (!apiUrl || !validAppMailerUrl(apiUrl)) problems.push("APPMAILER_API_URL");
+    if (!apiKey) problems.push("APPMAILER_API_KEY");
+    return { kind: "api", url: (apiUrl ?? "").replace(/\/+$/, ""), key: apiKey ?? "", problems };
+  }
+  const host = filled(env.SMTP_HOST);
+  const port = filled(env.SMTP_PORT);
+  const user = filled(env.SMTP_USER);
+  const problems: string[] = [];
+  if (!host) problems.push("SMTP_HOST");
+  if (!port) problems.push("SMTP_PORT");
+  if (user && !filled(env.SMTP_PASS)) problems.push("SMTP_PASS");
+  return {
+    kind: "smtp",
+    host: host ?? "",
+    port: Number(port ?? 587),
+    ...(user ? { auth: { user, pass: env.SMTP_PASS ?? "" } } : {}),
+    problems,
+  };
+}
+
+/** E-mail is not configured: a permanent condition until the environment changes. Names variables only. */
 export class EmailNotConfiguredError extends EmailTransportError {
-  constructor() {
-    super("SMTP_HOST is not set", { retryable: false });
+  constructor(names: readonly string[] = ["SMTP_HOST"]) {
+    super(`E-mail is not configured: ${names.join(", ")} missing or invalid`, { retryable: false });
     this.name = "EmailNotConfiguredError";
   }
 }
@@ -204,17 +348,24 @@ export function setEmailTransport(transport: EmailTransport | undefined): void {
   g.__cyberworksMailer = transport;
 }
 
-export function getEmailTransport(env: NodeJS.ProcessEnv = process.env): EmailTransport {
-  if (!g.__cyberworksMailer) {
-    const host = env.SMTP_HOST?.trim();
-    if (!host) throw new EmailNotConfiguredError();
-    const user = env.SMTP_USER?.trim();
-    g.__cyberworksMailer = createSmtpTransport({
-      host,
-      port: Number(env.SMTP_PORT ?? 587),
-      ...(user ? { auth: { user, pass: env.SMTP_PASS ?? "" } } : {}),
-    });
+/** Builds the transport from {@link selectMailTransport}. */
+export function createEmailTransport(env: Record<string, string | undefined> = process.env): EmailTransport {
+  const selection = selectMailTransport(env);
+  if (selection.kind === "api") {
+    if (selection.problems.length > 0) throw new EmailNotConfiguredError(selection.problems);
+    return createAppMailerTransport({ url: selection.url, key: selection.key });
   }
+  // As before: SMTP needs a host; a missing port falls back to 587 (the worker's start-up check still asks for it).
+  if (!selection.host) throw new EmailNotConfiguredError(["SMTP_HOST"]);
+  return createSmtpTransport({
+    host: selection.host,
+    port: selection.port,
+    ...(selection.auth ? { auth: selection.auth } : {}),
+  });
+}
+
+export function getEmailTransport(env: NodeJS.ProcessEnv = process.env): EmailTransport {
+  g.__cyberworksMailer ??= createEmailTransport(env);
   return g.__cyberworksMailer;
 }
 
@@ -227,7 +378,7 @@ export function mailFrom(env: NodeJS.ProcessEnv = process.env): EmailAddress {
 
 /** Sends one message from {@link mailFrom}. Throws {@link EmailTransportError} (check `retryable`). */
 export async function sendEmail(
-  mail: { to: EmailRecipient; subject: string; html: string; text: string },
+  mail: { to: EmailRecipient; subject: string; html: string; text: string; idempotencyKey?: string },
   transport?: EmailTransport,
 ): Promise<EmailSendResult> {
   return (transport ?? getEmailTransport()).send({ from: mailFrom(), ...mail });

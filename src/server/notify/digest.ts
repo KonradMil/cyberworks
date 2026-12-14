@@ -142,7 +142,7 @@ export function renderDigest(
   return { subject, text, html: textToHtml(text, baseUrl) };
 }
 
-/** Handler of `digest.send`. Throws when a retryable SMTP failure needs pg-boss to run the job again. */
+/** Handler of `digest.send`. Throws when a retryable e-mail failure needs pg-boss to run the job again. */
 export async function sendDigest(deps: DigestDeps = {}): Promise<DigestResult> {
   const now = deps.now ?? new Date();
   const to = (await db.select().from(recipients).where(eq(recipients.digest, true))).filter((r) => r.email);
@@ -155,7 +155,13 @@ export async function sendDigest(deps: DigestDeps = {}): Promise<DigestResult> {
   let retryable: unknown = null;
   for (const r of to) {
     try {
-      await transport.send({ from: mailFrom(), to: { name: r.name, address: r.email! }, ...message });
+      await transport.send({
+        from: mailFrom(),
+        to: { name: r.name, address: r.email! },
+        ...message,
+        // One digest per (window, recipient): a pg-boss retry of the job does not resend the ones that went out.
+        idempotencyKey: `cyberworks:digest:${window.end.toISOString()}:${r.id}`,
+      });
       emails += 1;
     } catch (err) {
       const again = !(err instanceof EmailTransportError) || err.retryable;

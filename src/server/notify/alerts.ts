@@ -7,16 +7,16 @@
  * - closed alerts and alerts with an active mute are not notified;
  * - every (recipient, channel) of the current severity is a row in `alert_deliveries`, claimed before sending: a row
  *   that is `sent` or `failed_permanent` is never sent again, a claimed (`sending`) row is skipped by concurrent jobs;
- * - permanent failures (bad number, bad SMSAPI token, SMTP 5xx, channel not configured) are logged and do not block
+ * - permanent failures (bad number, bad SMSAPI token, SMTP 5xx / AppMailer 4xx, channel not configured) are logged and do not block
  *   the other deliveries; a missing public URL sends nothing and is not retried (`not_configured`) – the worker
  *   checks the notification settings at start (src/server/notify/config.ts);
- * - a retryable failure (SMSAPI 5xx/429/timeout, SMTP 4xx/connection, unknown errors) leaves its row
+ * - a retryable failure (SMSAPI 5xx/429/timeout, SMTP 4xx / AppMailer 409/429/5xx, connection, unknown errors) leaves its row
  *   `failed_retryable` and makes the job throw, so pg-boss retries – only that delivery. SMS also carry
  *   `idx` + `check_idx`, so SMSAPI rejects a resend of one that went out unnoticed (counted as delivered);
  * - `notifiedSeverity` is set when every delivery of that severity is final (`sent` / `failed_permanent`) and at
  *   least one is `sent` – or when there is no recipient at all (logged as a warning).
  *
- * Logs name recipients by id only – never an e-mail address, a phone number, the SMSAPI token or SMTP credentials.
+ * Logs name recipients by id only – never an e-mail address, a phone number, the SMSAPI token or e-mail credentials.
  */
 import { and, eq, gt, inArray, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
@@ -41,7 +41,7 @@ import {
 
 export interface NotifyDeps {
   now?: Date;
-  /** Defaults to the SMTP transport from the environment. */
+  /** Defaults to the e-mail transport from the environment. */
   email?: EmailTransport;
   /** Defaults to the SMSAPI client from the environment. */
   sms?: SmsSender;
@@ -236,9 +236,15 @@ export async function notifyAlert(alertId: AlertId, deps: NotifyDeps = {}): Prom
         recipientId: r.id,
         channel: "email",
         send: async () => {
-          // Resolved per send: a missing SMTP config is a permanent failure of this delivery.
+          // Resolved per send: a missing e-mail config is a permanent failure of this delivery.
           const transport = deps.email ?? getEmailTransport();
-          await transport.send({ from: mailFrom(), to: { name: r.name, address: r.email! }, ...message });
+          await transport.send({
+            from: mailFrom(),
+            to: { name: r.name, address: r.email! },
+            ...message,
+            // One mail per (alert, severity, recipient) – the same unit as its `alert_deliveries` row.
+            idempotencyKey: `cyberworks:alert:${alert.id}:${alert.severity}:${r.id}`,
+          });
           result.emails += 1;
         },
       });

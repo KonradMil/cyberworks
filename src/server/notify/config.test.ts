@@ -30,11 +30,28 @@ describe("missingNotifyEnv", () => {
     expect(missingNotifyEnv({ ...complete, SMSAPI_TOKEN: "t" }, { sms: true })).toEqual([]);
   });
 
+  it("AppMailer API instead of SMTP: no SMTP_* needed; exactly one APPMAILER_* is an error", () => {
+    const api = {
+      CYBERWORKS_PUBLIC_URL: complete.CYBERWORKS_PUBLIC_URL,
+      MAIL_FROM: "CyberWorks <no-reply@mailworks.pl>",
+      APPMAILER_API_URL: "https://appmailer.example.pl",
+      APPMAILER_API_KEY: "am_live_secret",
+    };
+    expect(missingNotifyEnv(api, { sms: false })).toEqual([]);
+    const { APPMAILER_API_KEY: _key, ...noKey } = api;
+    expect(missingNotifyEnv(noKey, { sms: false })).toEqual(["APPMAILER_API_KEY"]);
+    const { APPMAILER_API_URL: _url, MAIL_FROM: _from, ...noUrl } = api;
+    const message = notifyEnvError(missingNotifyEnv(noUrl, { sms: false }))!;
+    expect(message).toContain("APPMAILER_API_URL, MAIL_FROM");
+    expect(message).not.toContain("am_live_secret");
+  });
+
   it("the start-up message names the variables but never a value", () => {
     const message = notifyEnvError(missingNotifyEnv({ ...complete, SMTP_USER: "secret-user" }, { sms: true }))!;
     expect(message).toContain("SMTP_PASS, SMSAPI_TOKEN");
     expect(message).not.toContain("secret-user");
     expect(message).not.toContain("smtp.example.pl");
     expect(notifyEnvError([])).toBeNull();
+    expect(notifyEnvError(["SMTP_HOST"])).toContain("APPMAILER_API_URL and APPMAILER_API_KEY");
   });
 });
