@@ -128,10 +128,24 @@ const GLYPHS: Readonly<Record<string, ReactNode>> = {
   ),
   offerworks: (
     <>
-      <rect x="18" y="14" width="28" height="36" rx="2" />
-      <rect x="24" y="22" width="16" height="4" rx="2" opacity="0.28" />
-      <rect x="24" y="30" width="16" height="4" rx="2" opacity="0.28" />
-      <rect x="24" y="38" width="8" height="4" rx="2" />
+      <path d="M20 14 H37 L46 23 V50 H20 Z" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" opacity="0.28" />
+      <path d="M26 36 L31 41 L40 30" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  ),
+  cyberworks: (
+    <>
+      <path d="M32 14 L46 19 V31 C46 40 40 46 32 50 C24 46 18 40 18 31 V19 Z" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="28" y="26" width="8" height="10" rx="2" opacity="0.28" />
+    </>
+  ),
+  serverworks: (
+    <>
+      <path d="M16 16 H48 V28 H16 Z" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M16 36 H48 V48 H16 Z" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="21" y="20" width="4" height="4" rx="2" />
+      <rect x="21" y="40" width="4" height="4" rx="2" />
+      <rect x="30" y="20" width="12" height="4" rx="2" opacity="0.28" />
+      <rect x="30" y="40" width="12" height="4" rx="2" opacity="0.28" />
     </>
   ),
   importworks: (
