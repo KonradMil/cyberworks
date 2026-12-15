@@ -5,13 +5,14 @@
  * outside the set (e.g. the dev example app) keep their lucide icon; without a registered colour the fill is the
  * light text colour. The colour arrives as the `--a` custom property, so a parent can reuse it (tile glows).
  */
-import { Calendar, CalendarCheck, ChartNoAxesCombined, ClipboardList, FileSpreadsheet, FileText, Image, LayoutGrid, MessageSquareText, Signature, SquareKanban, Table2, Wallet, type LucideIcon } from "lucide-react";
+import { Briefcase, Calendar, CalendarCheck, ChartNoAxesCombined, ClipboardList, FileSpreadsheet, FileText, Image, LayoutGrid, MessageSquareText, Signature, SquareKanban, Table2, Wallet, type LucideIcon } from "lucide-react";
 import { appAccent } from "@/lib/app-accents";
 import { cn } from "@/lib/utils";
 import { AppGlyph, hasAppGlyph } from "./app-glyphs";
 
 /** lucide icon names stored in `apps.icon`. */
 const ICONS: Record<string, LucideIcon> = {
+  briefcase: Briefcase,
   calendar: Calendar,
   "calendar-check": CalendarCheck,
   "layout-grid": LayoutGrid,
@@ -41,6 +42,7 @@ const KEY_ICONS: Record<string, string> = {
   offerworks: "file-text",
   importworks: "file-spreadsheet",
   imageworks: "image",
+  linkedworks: "briefcase",
 };
 
 export type AppMarkSize = "xs" | "sm" | "md" | "lg" | "xl";

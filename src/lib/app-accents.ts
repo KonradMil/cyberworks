@@ -24,8 +24,11 @@ export const APP_ACCENTS: Readonly<Record<string, string>> = {
   invoiceworks: "#FF9D5C",
   payworks: "#A4EB6C",
   offerworks: "#FFD36A",
+  cyberworks: "#FF5C5C",
+  serverworks: "#8E8BFF",
   importworks: "#E0B88F",
   imageworks: "#4FE0F0",
+  linkedworks: "#4FC3C7",
 };
 
 /** Ink drawn on every app accent (all of them keep ≥ 4.5:1 under it). */
