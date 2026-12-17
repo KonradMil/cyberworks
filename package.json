@@ -14,6 +14,8 @@
     "worker": "tsx src/jobs/worker.ts",
     "operators": "tsx src/cli/operators.ts",
     "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:db": "vitest run --project db",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "db:up": "docker compose up -d cyberworks-db",
