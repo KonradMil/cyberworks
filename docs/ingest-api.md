@@ -1,7 +1,9 @@
 # CyberWorks – API przyjmowania zdarzeń
 
-Kontrakt, według którego źródła (paczka `app-kit/security`, paczka Laravel, agent serwerowy, dowolny skrypt) wysyłają
-zdarzenia bezpieczeństwa do centrali CyberWorks. Kontrakt jest **zamrożony**: zmiany mogą go tylko rozszerzać
+Kontrakt, według którego źródła (ServerWorks – `src/server/cyberworks/client.ts` w jego repozytorium, paczka Laravel,
+agent serwerowy, dowolny skrypt) wysyłają zdarzenia bezpieczeństwa do centrali CyberWorks. `@mikroapps/app-kit`
+(0.5.1) nie ma modułu `security` – planowana paczka dla aplikacji mikroapps jeszcze nie istnieje, a CyberWorks nie
+korzysta z app-kit. Kontrakt jest **zamrożony**: zmiany mogą go tylko rozszerzać
 w sposób zgodny wstecz. Źródło prawdy w kodzie: `src/server/ingest/contract.ts` (walidacja),
 `src/server/ingest/http.ts` (uwierzytelnianie, limity, błędy), `src/server/ingest/store.ts` (zapis, idempotencja),
 `src/app/api/ingest/events/route.ts` i `src/app/api/ingest/heartbeat/route.ts` (endpointy). Ten dokument jest z nimi
@@ -94,7 +96,7 @@ albo obok `events` jest jakiekolwiek inne pole. W przeciwnym razie **każde zdar
 „Żyję” – wysyłaj **co minutę** (lub częściej niż oczekiwany odstęp źródła), także gdy nie ma zdarzeń.
 
 ```json
-{ "version": "app-kit-security/0.4.0", "dropped": 0 }
+{ "version": "moj-agent/1.2.0", "dropped": 0 }
 ```
 
 | Pole | Typ | Zasady |
