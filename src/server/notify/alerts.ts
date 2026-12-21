@@ -14,7 +14,10 @@
  *   `failed_retryable` and makes the job throw, so pg-boss retries – only that delivery. SMS also carry
  *   `idx` + `check_idx`, so SMSAPI rejects a resend of one that went out unnoticed (counted as delivered);
  * - `notifiedSeverity` is set when every delivery of that severity is final (`sent` / `failed_permanent`) and at
- *   least one is `sent` – or when there is no recipient at all (logged as a warning).
+ *   least one is `sent` – or when there is no recipient at all (logged as a warning);
+ * - with `SMS_TRANSPORT=smsworks` SMS go through SmsWorks first (./smsworks.ts: queued / refused / unavailable /
+ *   retry, with the direct SMSAPI path as fallback); a refused SMS becomes an e-mail to that recipient when they
+ *   have an address and no `emailAll`. Every row keeps a short `reason` code of how it ended.
  *
  * Logs name recipients by id only – never an e-mail address, a phone number, the SMSAPI token or e-mail credentials.
  */
@@ -38,6 +41,15 @@ import {
   truncateGsm7,
   type SmsSender,
 } from "./sms";
+import {
+  fallsBackToDirect,
+  getSmsWorksClient,
+  smsOrganizationId,
+  smsTransport,
+  smsWorksKey,
+  type SmsTransport,
+} from "./smsworks";
+import type { SmsWorksClient } from "@mikroapps/app-kit/platform/smsworks";
 
 export interface NotifyDeps {
   now?: Date;
@@ -47,6 +59,12 @@ export interface NotifyDeps {
   sms?: SmsSender;
   /** Panel base URL; defaults to {@link publicUrl}. */
   publicUrl?: string;
+  /** Defaults to `SMS_TRANSPORT` (`direct` unless `smsworks`). */
+  smsTransport?: SmsTransport;
+  /** Defaults to the SmsWorks client from the environment (null = not configured → direct). */
+  smsWorks?: SmsWorksClient | null;
+  /** Company the SmsWorks SMS are sent for; defaults to {@link smsOrganizationId}. */
+  smsOrganizationId?: string | null;
 }
 
 export type NotifyStatus =
@@ -139,8 +157,43 @@ async function hasActiveMute(alert: Alert, now: Date): Promise<boolean> {
   return row !== undefined;
 }
 
+/** SmsWorks refused the SMS (final): budget, limit, recipient, text… – never sent another way. */
+export class SmsWorksRefusedError extends Error {
+  readonly retryable = false;
+  constructor(
+    readonly reason: string,
+    /** SmsWorks' message (Polish `userMessage` when it gave one); logged, never a phone number. */
+    readonly userMessage: string,
+  ) {
+    super(`SmsWorks refused the SMS: ${reason} (${userMessage})`);
+    this.name = "SmsWorksRefusedError";
+  }
+}
+
+/** SmsWorks answered `retry`: try again with the same key on the next attempt. */
+export class SmsWorksRetryError extends Error {
+  readonly retryable = true;
+  constructor(readonly reason: string) {
+    super(`SmsWorks asked to retry: ${reason}`);
+    this.name = "SmsWorksRetryError";
+  }
+}
+
+/** Prefix of the `reason` of an SMS delivery SmsWorks refused (its recipient then gets an e-mail instead). */
+export const SMSWORKS_REFUSED = "smsworks_refused:";
+
+/** The `reason` code stored for a failure – a short code, never a message text, address or number. */
+function reasonOf(err: unknown): string {
+  if (err instanceof SmsWorksRefusedError) return `${SMSWORKS_REFUSED}${err.reason}`;
+  if (err instanceof SmsWorksRetryError) return `smsworks_retry:${err.reason}`;
+  if (err instanceof SmsApiError) return `smsapi:${err.kind}`;
+  if (err instanceof EmailTransportError) return `email:${err.responseCode ?? (err.retryable ? "temporary" : "permanent")}`;
+  return "error";
+}
+
 function isRetryable(err: unknown): boolean {
   if (err instanceof SmsApiError || err instanceof EmailTransportError) return err.retryable;
+  if (err instanceof SmsWorksRefusedError || err instanceof SmsWorksRetryError) return err.retryable;
   // Unknown failures (e.g. a bug, a lost connection inside a client) – let pg-boss try again.
   return true;
 }
@@ -152,13 +205,24 @@ function describe(err: unknown): string {
 /** A claimed delivery left in `sending` this long (a crashed job) may be claimed again. */
 export const STALE_SENDING_MS = 10 * 60_000;
 
-type Target = { recipientId: string; channel: DeliveryChannel; send: () => Promise<void> };
+/** What a successful send leaves on its ledger row. */
+type SendOutcome = { reason?: string | null; providerMessageId?: string | null };
+
+type Target = {
+  recipientId: string;
+  channel: DeliveryChannel;
+  /** `attempt`: this delivery's attempt number (1-based, from the ledger). */
+  send: (attempt: number) => Promise<SendOutcome | void>;
+  /** SMS only: the recipient's e-mail delivery to add when SmsWorks refuses this SMS (null = none). */
+  fallback?: Target | null;
+};
 
 /**
  * Claims the ledger row of one delivery: inserts it as `sending`, or takes over a row in `failed_retryable` (or a
- * `sending` row older than {@link STALE_SENDING_MS}). False = another job owns it or it is final – skip.
+ * `sending` row older than {@link STALE_SENDING_MS}). Returns the attempt number, or null when another job owns it or
+ * it is final – skip.
  */
-async function claim(alert: Alert, recipientId: string, channel: DeliveryChannel, now: Date): Promise<boolean> {
+async function claim(alert: Alert, recipientId: string, channel: DeliveryChannel, now: Date): Promise<number | null> {
   const stale = new Date(now.getTime() - STALE_SENDING_MS);
   const rows = await db
     .insert(alertDeliveries)
@@ -171,14 +235,26 @@ async function claim(alert: Alert, recipientId: string, channel: DeliveryChannel
         and(eq(alertDeliveries.status, "sending"), lt(alertDeliveries.updatedAt, stale)),
       ),
     })
-    .returning({ status: alertDeliveries.status });
-  return rows.length > 0;
+    .returning({ attempts: alertDeliveries.attempts });
+  return rows[0]?.attempts ?? null;
 }
 
-async function settle(alert: Alert, recipientId: string, channel: DeliveryChannel, status: DeliveryStatus, now: Date) {
+async function settle(
+  alert: Alert,
+  recipientId: string,
+  channel: DeliveryChannel,
+  status: DeliveryStatus,
+  now: Date,
+  outcome: SendOutcome = {},
+) {
   await db
     .update(alertDeliveries)
-    .set({ status, updatedAt: now })
+    .set({
+      status,
+      reason: outcome.reason?.slice(0, 200) ?? null,
+      providerMessageId: outcome.providerMessageId ?? null,
+      updatedAt: now,
+    })
     .where(
       and(
         eq(alertDeliveries.alertId, alert.id),
@@ -229,61 +305,122 @@ export async function notifyAlert(alertId: AlertId, deps: NotifyDeps = {}): Prom
   }
   const url = alertUrl(base, alert.id);
   const targets: Target[] = [];
-  if (emailTo.length > 0) {
-    const message = alertEmail(alert, url, base);
-    for (const r of emailTo) {
-      targets.push({
-        recipientId: r.id,
-        channel: "email",
-        send: async () => {
-          // Resolved per send: a missing e-mail config is a permanent failure of this delivery.
-          const transport = deps.email ?? getEmailTransport();
-          await transport.send({
-            from: mailFrom(),
-            to: { name: r.name, address: r.email! },
-            ...message,
-            // One mail per (alert, severity, recipient) – the same unit as its `alert_deliveries` row.
-            idempotencyKey: `cyberworks:alert:${alert.id}:${alert.severity}:${r.id}`,
-          });
-          result.emails += 1;
-        },
+  const message = alertEmail(alert, url, base);
+  const emailTarget = (r: (typeof all)[number]): Target => ({
+    recipientId: r.id,
+    channel: "email",
+    send: async () => {
+      // Resolved per send: a missing e-mail config is a permanent failure of this delivery.
+      const transport = deps.email ?? getEmailTransport();
+      await transport.send({
+        from: mailFrom(),
+        to: { name: r.name, address: r.email! },
+        ...message,
+        // One mail per (alert, severity, recipient) – the same unit as its `alert_deliveries` row.
+        idempotencyKey: `cyberworks:alert:${alert.id}:${alert.severity}:${r.id}`,
       });
-    }
-  }
+      result.emails += 1;
+    },
+  });
+  /** Recipients whose SMS SmsWorks refused get the alert by e-mail, unless they get it anyway (`emailAll`). */
+  const emailFallback = (r: (typeof all)[number]): Target | null => (r.email && !r.emailAll ? emailTarget(r) : null);
+  for (const r of emailTo) targets.push(emailTarget(r));
   if (smsTo.length > 0) {
+    // A refusal recorded by an earlier attempt: its e-mail fallback belongs to this run's plan too.
+    const refused = new Set(
+      (
+        await db
+          .select({ recipientId: alertDeliveries.recipientId, reason: alertDeliveries.reason })
+          .from(alertDeliveries)
+          .where(
+            and(
+              eq(alertDeliveries.alertId, alert.id),
+              eq(alertDeliveries.severity, alert.severity),
+              eq(alertDeliveries.channel, "sms"),
+              eq(alertDeliveries.status, "failed_permanent"),
+            ),
+          )
+      )
+        .filter((row) => row.reason?.startsWith(SMSWORKS_REFUSED))
+        .map((row) => row.recipientId),
+    );
     const text = buildSmsText(alert.title, url);
+    const transport = deps.smsTransport ?? smsTransport();
+    const sendDirect = async (r: (typeof all)[number]) => {
+      const sender = deps.sms ?? getSmsSender();
+      try {
+        await sender.sendSms({ to: r.phone!, message: text, from: smsSenderName(), idx: smsIdx(alert.id, r.id) });
+      } catch (err) {
+        // SMSAPI already has this idx: delivered by an attempt whose outcome was lost.
+        if (!(err instanceof SmsApiDuplicateError)) throw err;
+      }
+    };
     for (const r of smsTo) {
       targets.push({
         recipientId: r.id,
         channel: "sms",
-        send: async () => {
-          const sender = deps.sms ?? getSmsSender();
-          try {
-            await sender.sendSms({ to: r.phone!, message: text, from: smsSenderName(), idx: smsIdx(alert.id, r.id) });
-          } catch (err) {
-            // SMSAPI already has this idx: delivered by an attempt whose outcome was lost.
-            if (!(err instanceof SmsApiDuplicateError)) throw err;
+        send: async (attempt) => {
+          let outcome: SendOutcome = {};
+          if (transport === "smsworks") {
+            const client = deps.smsWorks !== undefined ? deps.smsWorks : getSmsWorksClient();
+            const organizationId = deps.smsOrganizationId !== undefined ? deps.smsOrganizationId : smsOrganizationId();
+            if (!client || !organizationId) {
+              outcome = { reason: "direct_after_smsworks_unavailable:not_configured" };
+            } else {
+              const answer = await client.send({
+                organizationId,
+                to: r.phone!,
+                text,
+                idempotencyKey: smsWorksKey(alert.id, alert.severity, r.id),
+              });
+              if (answer.status === "queued") {
+                result.sms += 1;
+                return { providerMessageId: answer.messageId };
+              }
+              if (answer.status === "refused") throw new SmsWorksRefusedError(answer.reason, answer.message);
+              if (answer.status === "retry" && !fallsBackToDirect(answer.reason, attempt)) {
+                throw new SmsWorksRetryError(answer.reason);
+              }
+              outcome = { reason: `direct_after_smsworks_${answer.status}:${answer.reason}` };
+            }
+            console.warn(
+              `[notify] alert ${alert.id}: SMS to recipient ${r.id} goes directly through SMSAPI (${outcome.reason}, attempt ${attempt})`,
+            );
           }
+          await sendDirect(r);
           result.sms += 1;
+          return outcome;
         },
       });
+      const fallback = emailFallback(r);
+      if (fallback && refused.has(r.id)) targets.push(fallback);
+      // Pushed by the send loop when SmsWorks refuses this SMS now.
+      else targets[targets.length - 1]!.fallback = fallback;
     }
   }
-
   let retryable: unknown = null;
-  for (const target of targets) {
-    if (!(await claim(alert, target.recipientId, target.channel, now))) continue;
+  // By index: a refused SMS appends its recipient's e-mail fallback, sent in this same run.
+  for (let i = 0; i < targets.length; i += 1) {
+    const target = targets[i]!;
+    const attempt = await claim(alert, target.recipientId, target.channel, now);
+    if (attempt === null) continue;
     try {
-      await target.send();
-      await settle(alert, target.recipientId, target.channel, "sent", now);
+      const outcome = await target.send(attempt);
+      await settle(alert, target.recipientId, target.channel, "sent", now, outcome ?? {});
     } catch (err) {
       const again = isRetryable(err);
       console.warn(
         `[notify] alert ${alert.id}: ${target.channel} to recipient ${target.recipientId} failed ` +
           `(${again ? "retryable" : "permanent"}): ${describe(err)}`,
       );
-      await settle(alert, target.recipientId, target.channel, again ? "failed_retryable" : "failed_permanent", now);
+      await settle(alert, target.recipientId, target.channel, again ? "failed_retryable" : "failed_permanent", now, {
+        reason: reasonOf(err),
+      });
       if (again) retryable ??= err;
+      if (err instanceof SmsWorksRefusedError && target.fallback) {
+        console.warn(`[notify] alert ${alert.id}: recipient ${target.recipientId} gets the alert by e-mail instead`);
+        targets.push(target.fallback);
+      }
     }
   }
 

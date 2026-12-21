@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: process.env.NEXT_ALLOWED_DEV_ORIGINS?.split(",").map((s) => s.trim()).filter(Boolean),
   // Native / server-only deps must not be bundled.
   serverExternalPackages: ["pg-boss", "postgres", "nodemailer", "maxmind"],
+  // The vendored shared kit (vendor/app-kit, `link:`) ships TypeScript source – Next compiles it like our own code.
+  transpilePackages: ["@mikroapps/app-kit"],
   /** CyberWorks is never framed (not a portal miniapp): the panel refuses every frame ancestor (clickjacking lock). */
   async headers() {
     return [{ source: "/:path*", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'" }] }];

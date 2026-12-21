@@ -8,20 +8,22 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "next dev --port ${PORT:-3500}",
+    "dev": "next dev --port ${PORT:-5100}",
     "build": "next build",
-    "start": "next start --port ${PORT:-3500}",
+    "start": "next start --port ${PORT:-5100}",
     "worker": "tsx src/jobs/worker.ts",
     "operators": "tsx src/cli/operators.ts",
-    "test": "vitest run",
+    "test": "node vendor/app-kit/bin/app-kit.mjs check && vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "db:up": "docker compose up -d cyberworks-db",
     "db:down": "docker compose down",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx src/db/migrate.ts"
+    "db:migrate": "tsx src/db/migrate.ts",
+    "check:kit": "node vendor/app-kit/bin/app-kit.mjs check"
   },
   "dependencies": {
+    "@mikroapps/app-kit": "link:./vendor/app-kit",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -64,5 +66,9 @@
     "firefox >= 120",
     "safari >= 17.5",
     "ios_saf >= 17.5"
-  ]
+  ],
+  "appKit": {
+    "dir": "vendor/app-kit",
+    "minVersion": "0.6.0"
+  }
 }

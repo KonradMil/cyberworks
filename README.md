@@ -46,7 +46,7 @@ pnpm install
 cp .env.example .env          # uzupełnij wartości – opis zmiennych w pliku i niżej
 pnpm db:up                    # Postgres 17 na localhost:54338 (użytkownik/hasło/baza: cyberworks)
 pnpm db:migrate               # migracje z src/db/migrations
-pnpm dev                      # panel i API na http://localhost:3500
+pnpm dev                      # panel i API na http://localhost:5100
 pnpm worker                   # w osobnym terminalu: reguły, powiadomienia, retencja
 ```
 
@@ -67,7 +67,7 @@ pnpm worker                   # w osobnym terminalu: reguły, powiadomienia, ret
 - **Logowanie lokalnie** wymaga działającego portalu mikroapps na :3100 (repozytorium
   `/Users/konrad/Projects/microapps`: `pnpm dev` + `pnpm worker`, wcześniej `pnpm dev:seed`) i CyberWorks
   zarejestrowanego tam jako aplikacja (patrz [Rejestracja w portalu](#rejestracja-w-portalu-mikroapps-właściciel);
-  lokalnie `APP_URL=http://localhost:3500`, `OIDC_ISSUER=http://localhost:3100/oidc`, `OIDC_CLIENT_ID=cyberworks`).
+  lokalnie `APP_URL=http://localhost:5100`, `OIDC_ISSUER=http://localhost:3100/oidc`, `OIDC_CLIENT_ID=cyberworks`).
 - **E-mail lokalnie**: Mailpit z konfiguracji mikroapps/Bookworks już działa na tej maszynie (SMTP `localhost:54325`,
   podgląd http://localhost:54326) – `docker-compose.yml` go nie uruchamia.
 - **Pierwsze zdarzenia**: w panelu „Źródła” dodaj źródło; okno z kluczem pokazuje gotowe polecenie `curl`
@@ -77,8 +77,8 @@ Polecenia:
 
 | Polecenie | Co robi |
 |---|---|
-| `pnpm dev` | serwer deweloperski Next.js na porcie `PORT` (domyślnie 3500) |
-| `pnpm build` / `pnpm start` | build produkcyjny / start (port `PORT`, domyślnie 3500) |
+| `pnpm dev` | serwer deweloperski Next.js na porcie `PORT` (domyślnie 5100) |
+| `pnpm build` / `pnpm start` | build produkcyjny / start (port `PORT`, domyślnie 5100) |
 | `pnpm worker` | worker pg-boss (osobny proces) |
 | `pnpm operators add <sub> <nazwa…>` / `remove <sub>` / `list` | operatorzy panelu |
 | `pnpm test` | testy Vitest (z bazą testową, niżej) |
@@ -106,6 +106,7 @@ repozytorium), na produkcji w zmiennych Railway. Sekretów nie commitujemy.
 | Adres klienta | `TRUSTED_PROXY_HOPS` – liczba zaufanych pośredników dopisujących się do `X-Forwarded-For` (0 = brak; na produkcji ustaw zawsze) |
 | Dostęp do panelu | `CYBERWORKS_ORGANIZATION_ID`, `CYBERWORKS_BOOTSTRAP_SUBJECT` |
 | Powiadomienia | `CYBERWORKS_PUBLIC_URL` (linki w e-mailach i SMS, domyślnie `APP_URL`), `APPMAILER_API_URL` + `APPMAILER_API_KEY` (produkcja) albo `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (lokalnie), `MAIL_FROM`, `SMSAPI_TOKEN`, `SMSAPI_SENDER` |
+| SMS przez SmsWorks (opcjonalnie) | `SMS_TRANSPORT` (`direct` – domyślnie, albo `smsworks`), `CYBERWORKS_SMS_ORGANIZATION_ID` (domyślnie `CYBERWORKS_ORGANIZATION_ID`), opcjonalnie `PLATFORM_API_AUDIENCE` ([niżej](#sms-przez-smsworks-opcjonalnie)) |
 
 Web i worker korzystają z tego samego `.env` / tych samych zmiennych. Worker **nie wystartuje** (kod wyjścia 1,
 komunikat z nazwami brakujących zmiennych, bez wartości) bez: kompletnego transportu e-mail, `MAIL_FROM`, adresu do
@@ -114,6 +115,9 @@ wybiera `selectMailTransport` (`src/server/notify/email.ts`): ustawione oba `APP
 → API AppMailer przez HTTPS (produkcja – Railway blokuje wychodzący SMTP; `SMTP_*` wtedy niepotrzebne); żaden →
 SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_PASS` gdy ustawiono `SMTP_USER`); tylko jeden z nich → błąd konfiguracji.
 Lokalnie wystarczy wspólny Mailpit (`SMTP_HOST=localhost`, `SMTP_PORT=54325`).
+
+**SMS-y alarmowe idą celowo prosto do SMSAPI, nie przez SmsWorks:** alarmy nie mogą zależeć od ekosystemu
+mikroapps, który CyberWorks monitoruje (awaria portalu albo SmsWorks nie może uciszyć alarmu o tej awarii).
 
 ## Dostęp do panelu i operatorzy
 
@@ -157,7 +161,7 @@ Tych kroków nie wykonuje kod CyberWorks – robi je właściciel, raz na środo
    ```
 
    Sekret klienta jest wypisany **raz** → `OIDC_CLIENT_SECRET` w zmiennych CyberWorks. Lokalnie host to
-   `http://localhost:3500`. CyberWorks nie przyjmuje webhooków portalu (bez `--webhook-url`).
+   `http://localhost:5100`. CyberWorks nie przyjmuje webhooków portalu (bez `--webhook-url`).
 2. **Wewnętrzna firma**: utwórz w portalu firmę zespołu (albo użyj istniejącej) i włącz CyberWorks **tylko dla niej**.
    Jej identyfikator (UUID) → `CYBERWORKS_ORGANIZATION_ID`. Ukrycie CyberWorks w katalogu aplikacji dla innych firm
    to zmiana po stronie portalu (plan 2).
@@ -170,6 +174,24 @@ Tych kroków nie wykonuje kod CyberWorks – robi je właściciel, raz na środo
    źródło może wysyłać zdarzenia `custom.serverworks.*` – od każdego innego są odrzucane (`reserved_kind`), a reguła
    „Błąd zgłoszony przez ServerWorks” liczy wyłącznie zdarzenia źródła o tej nazwie (jej alarmy mają wagę zdarzenia,
    więc nikt inny nie może podszyć się pod ServerWorks i wysłać SMS-a). Nie zmieniaj nazwy tego źródła.
+
+### SMS przez SmsWorks (opcjonalnie)
+
+Domyślnie (`SMS_TRANSPORT` puste albo `direct`) SMS-y alarmów idą bezpośrednio przez SMSAPI – bez zmian. Z
+`SMS_TRANSPORT=smsworks` idą przez SmsWorks i są rozliczane w portalu na firmę operatorów
+(`CYBERWORKS_SMS_ORGANIZATION_ID`, domyślnie `CYBERWORKS_ORGANIZATION_ID`); `SMSAPI_TOKEN` zostaje wymagany jako
+zapas. Przed przełączeniem, w repozytorium portalu:
+
+1. `pnpm apps:upsert --key cyberworks … --api-base-url https://<host-cyberworks>/api/v1` (pozostałe opcje jak wyżej),
+2. `pnpm apps:manifest cyberworks` – portal czyta `GET /api/v1/manifest` (bez zakresów i zasobów, tylko
+   `requires: ["smsworks:messages:write"]`) i zapisuje go; bez zapisanego manifestu portal nie wyda tokenu do SmsWorks,
+3. włącz **SmsWorks** dla tej samej firmy co CyberWorks.
+
+Zachowanie (`src/server/notify/smsworks.ts`): przyjęty przez SmsWorks → wysłany; odmowa (budżet, limit, numer) →
+dostawa SMS nieudana z powodem w `alert_deliveries.reason`, bez wysyłki inną drogą, a odbiorca z adresem e-mail (bez
+„wszystkie alarmy”) dostaje alarm e-mailem; SmsWorks niedostępny dla firmy / brak tokenu → od razu SMSAPI; błąd
+chwilowy (429/5xx/sieć, portal nie odpowiada) → ponowienie z tym samym kluczem, a w 3. próbie (≈ 1,5 min) SMSAPI.
+Pilny alarm nie czeka więc na SmsWorks dłużej; ceną jest możliwy podwójny SMS, gdy SmsWorks jednak wyśle swój.
 
 ## Zadania w tle
 

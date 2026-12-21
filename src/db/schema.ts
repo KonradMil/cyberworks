@@ -231,6 +231,14 @@ export const alertDeliveries = pgTable(
     channel: deliveryChannel().notNull(),
     status: deliveryStatus().notNull(),
     attempts: integer().notNull().default(0),
+    /**
+     * Short machine code of how the delivery ended, never a message text, address or number: the failure
+     * (`smsworks_refused:budget_exceeded`, `smsapi:invalid_number`, `email:550`, …) or, for an SMS sent directly
+     * after SmsWorks could not take it, why (`direct_after_smsworks_unavailable:no_scope`). Null = plain success.
+     */
+    reason: text(),
+    /** SmsWorks message id of an SMS queued there (SMS_TRANSPORT=smsworks). */
+    providerMessageId: text(),
     updatedAt: tstz().notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.alertId, t.severity, t.recipientId, t.channel] })],
