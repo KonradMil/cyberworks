@@ -1,0 +1,20 @@
+# CI of this mikroapps app – the shared workflow lives in the app-kit repository (.github/workflows/mikroapp-ci.yml).
+# Written by `app-kit ci`; change the inputs below, not the shared steps. Deploys stay on `railway up`.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: ./.github/workflows/mikroapp-ci.yml
+    with:
+      postgres-image: postgres:17
+      test-database: cyberworks_test
