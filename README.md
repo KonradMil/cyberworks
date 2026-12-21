@@ -106,6 +106,7 @@ repozytorium), na produkcji w zmiennych Railway. Sekretów nie commitujemy.
 | Adres klienta | `TRUSTED_PROXY_HOPS` – liczba zaufanych pośredników dopisujących się do `X-Forwarded-For` (0 = brak; na produkcji ustaw zawsze) |
 | Dostęp do panelu | `CYBERWORKS_ORGANIZATION_ID`, `CYBERWORKS_BOOTSTRAP_SUBJECT` |
 | Powiadomienia | `CYBERWORKS_PUBLIC_URL` (linki w e-mailach i SMS, domyślnie `APP_URL`), `APPMAILER_API_URL` + `APPMAILER_API_KEY` (produkcja) albo `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (lokalnie), `MAIL_FROM`, `SMSAPI_TOKEN`, `SMSAPI_SENDER` |
+| SMS przez SmsWorks (opcjonalnie) | `SMS_TRANSPORT` (`direct` – domyślnie, albo `smsworks`), `CYBERWORKS_SMS_ORGANIZATION_ID` (domyślnie `CYBERWORKS_ORGANIZATION_ID`), opcjonalnie `PLATFORM_API_AUDIENCE` ([niżej](#sms-przez-smsworks-opcjonalnie)) |
 
 Web i worker korzystają z tego samego `.env` / tych samych zmiennych. Worker **nie wystartuje** (kod wyjścia 1,
 komunikat z nazwami brakujących zmiennych, bez wartości) bez: kompletnego transportu e-mail, `MAIL_FROM`, adresu do
@@ -173,6 +174,24 @@ Tych kroków nie wykonuje kod CyberWorks – robi je właściciel, raz na środo
    źródło może wysyłać zdarzenia `custom.serverworks.*` – od każdego innego są odrzucane (`reserved_kind`), a reguła
    „Błąd zgłoszony przez ServerWorks” liczy wyłącznie zdarzenia źródła o tej nazwie (jej alarmy mają wagę zdarzenia,
    więc nikt inny nie może podszyć się pod ServerWorks i wysłać SMS-a). Nie zmieniaj nazwy tego źródła.
+
+### SMS przez SmsWorks (opcjonalnie)
+
+Domyślnie (`SMS_TRANSPORT` puste albo `direct`) SMS-y alarmów idą bezpośrednio przez SMSAPI – bez zmian. Z
+`SMS_TRANSPORT=smsworks` idą przez SmsWorks i są rozliczane w portalu na firmę operatorów
+(`CYBERWORKS_SMS_ORGANIZATION_ID`, domyślnie `CYBERWORKS_ORGANIZATION_ID`); `SMSAPI_TOKEN` zostaje wymagany jako
+zapas. Przed przełączeniem, w repozytorium portalu:
+
+1. `pnpm apps:upsert --key cyberworks … --api-base-url https://<host-cyberworks>/api/v1` (pozostałe opcje jak wyżej),
+2. `pnpm apps:manifest cyberworks` – portal czyta `GET /api/v1/manifest` (bez zakresów i zasobów, tylko
+   `requires: ["smsworks:messages:write"]`) i zapisuje go; bez zapisanego manifestu portal nie wyda tokenu do SmsWorks,
+3. włącz **SmsWorks** dla tej samej firmy co CyberWorks.
+
+Zachowanie (`src/server/notify/smsworks.ts`): przyjęty przez SmsWorks → wysłany; odmowa (budżet, limit, numer) →
+dostawa SMS nieudana z powodem w `alert_deliveries.reason`, bez wysyłki inną drogą, a odbiorca z adresem e-mail (bez
+„wszystkie alarmy”) dostaje alarm e-mailem; SmsWorks niedostępny dla firmy / brak tokenu → od razu SMSAPI; błąd
+chwilowy (429/5xx/sieć, portal nie odpowiada) → ponowienie z tym samym kluczem, a w 3. próbie (≈ 1,5 min) SMSAPI.
+Pilny alarm nie czeka więc na SmsWorks dłużej; ceną jest możliwy podwójny SMS, gdy SmsWorks jednak wyśle swój.
 
 ## Zadania w tle
 

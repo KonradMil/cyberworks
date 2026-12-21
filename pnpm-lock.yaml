@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@mikroapps/app-kit':
+        specifier: link:./vendor/app-kit
+        version: link:vendor/app-kit
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
