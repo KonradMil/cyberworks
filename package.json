@@ -8,9 +8,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "next dev --port ${PORT:-3500}",
+    "dev": "next dev --port ${PORT:-5100}",
     "build": "next build",
-    "start": "next start --port ${PORT:-3500}",
+    "start": "next start --port ${PORT:-5100}",
     "worker": "tsx src/jobs/worker.ts",
     "operators": "tsx src/cli/operators.ts",
     "test": "vitest run",

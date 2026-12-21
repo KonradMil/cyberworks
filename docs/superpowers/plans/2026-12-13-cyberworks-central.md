@@ -29,7 +29,7 @@ contract (Task 3) that plans 2–4 build on.
 - Ingest: batch 1–500 events; `occurredAt` ≤ 7 days old and ≤ 5 min in the future; `attributes` ≤ 4 KiB JSON; unknown top-level fields rejected.
 - Panel access: OIDC `organization_id` must equal `CYBERWORKS_ORGANIZATION_ID` AND `sub` must be in `operators`; one role.
 - Secrets only in env (`.env` local, Railway variables); `.env.example` lists names without values.
-- Local DB: docker compose Postgres 17 on port **54338**, user/password/db `cyberworks`; app dev port **3500**.
+- Local DB: docker compose Postgres 17 on port **54338**, user/password/db `cyberworks`; app dev port **5100**.
 
 ## Review Focus
 
@@ -52,7 +52,7 @@ No KanbanWorks domain code (boards, cards, platform, mikroapps webhooks, app-kit
 
 - [ ] **Step 1:** `git init`, copy files, rename every `kanbanworks`/`kw_` identifier to `cyberworks`/`cw_`.
 - [ ] **Step 2:** `pnpm install && pnpm db:up && pnpm typecheck && pnpm test` → all green.
-- [ ] **Step 3:** `pnpm dev` → `http://localhost:3500` renders the shell in Noc with title „CyberWorks”.
+- [ ] **Step 3:** `pnpm dev` → `http://localhost:5100` renders the shell in Noc with title „CyberWorks”.
 - [ ] **Step 4: Commit** `chore: bootstrap CyberWorks from the KanbanWorks skeleton`
 
 ### Task 2: Schema

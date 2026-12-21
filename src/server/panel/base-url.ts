@@ -11,7 +11,7 @@ export async function ingestBaseUrl(): Promise<string> {
     return publicUrl();
   } catch {
     const h = await headers();
-    const host = h.get("host") ?? "localhost:3500";
+    const host = h.get("host") ?? "localhost:5100";
     const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https");
     return `${proto}://${host}`;
   }
