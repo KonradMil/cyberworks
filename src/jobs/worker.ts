@@ -2,7 +2,8 @@
 import "dotenv/config";
 import { closeDb } from "@/db/client";
 import { notifyAlert } from "@/server/notify/alerts";
-import { missingNotifyEnv, notifyEnvError, smsRecipientsExist } from "@/server/notify/config";
+import { missingNotifyEnv, notifyEnvError, smsRecipientsExist, smsWorksEnvWarning } from "@/server/notify/config";
+import { smsTransport } from "@/server/notify/smsworks";
 import { sendDigest } from "@/server/notify/digest";
 import { getBoss, stopBoss } from "./boss";
 import { DIGEST_CRON, DIGEST_TZ, NOTIFY_RETRY, RETENTION_CRON, RETENTION_TZ, RULES_RUN_CRON } from "./definitions";
@@ -12,12 +13,17 @@ import { installShutdown } from "./shutdown";
 
 async function main() {
   // Refuse to start without the notification settings: alerts would otherwise reach nobody, silently.
-  const startupError = notifyEnvError(missingNotifyEnv(process.env, { sms: await smsRecipientsExist() }));
+  const sms = await smsRecipientsExist();
+  const startupError = notifyEnvError(missingNotifyEnv(process.env, { sms }));
   if (startupError) {
     console.error(startupError);
     await closeDb();
     process.exit(1);
   }
+  // SMSAPI_TOKEN stays required with SMS_TRANSPORT=smsworks: it is the fallback when SmsWorks or the portal is down.
+  const smsWorksWarning = smsWorksEnvWarning(process.env, { sms });
+  if (smsWorksWarning) console.warn(smsWorksWarning);
+  console.log(`[worker] alert SMS transport: ${smsTransport() === "smsworks" ? "SmsWorks (fallback: SMSAPI)" : "SMSAPI"}`);
 
   const boss = await getBoss();
 

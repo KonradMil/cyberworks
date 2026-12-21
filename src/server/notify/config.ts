@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { recipients } from "@/db/schema";
 import { selectMailTransport } from "./email";
+import { missingSmsWorksEnv, smsTransport } from "./smsworks";
 
 export interface NotifyEnvOptions {
   /** Some recipient gets SMS for critical alerts (`smsCritical`): `SMSAPI_TOKEN` is required too. */
@@ -40,4 +41,16 @@ export function notifyEnvError(missing: readonly string[]): string | null {
     ? " (or APPMAILER_API_URL and APPMAILER_API_KEY instead of SMTP_*)"
     : "";
   return `[worker] notification settings missing: ${missing.join(", ")}${smtpHint} – set them (see .env.example) and start the worker again`;
+}
+
+/**
+ * The worker's start-up warning for `SMS_TRANSPORT=smsworks` with an incomplete SmsWorks setup, or null. Only a
+ * warning: SMS then go directly through SMSAPI (still required), so no alert is lost – refusing to start would stop
+ * the e-mails too.
+ */
+export function smsWorksEnvWarning(env: Record<string, string | undefined>, options: NotifyEnvOptions): string | null {
+  if (!options.sms || smsTransport(env) !== "smsworks") return null;
+  const missing = missingSmsWorksEnv(env);
+  if (missing.length === 0) return null;
+  return `[worker] SMS_TRANSPORT=smsworks but ${missing.join(", ")} missing – alert SMS go directly through SMSAPI`;
 }
