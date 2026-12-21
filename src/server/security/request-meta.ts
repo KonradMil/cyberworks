@@ -15,7 +15,9 @@ export interface RequestMeta {
  * - with no proxy (`TRUSTED_PROXY_HOPS=0`, local dev), the header is whatever the client sent, or the peer when it
  *   sent none – spoofable. Production must run behind a proxy (see README). Per-account limits (keyed by e-mail /
  *   user id) do not depend on the IP and still hold.
- * Entries to the left of the trusted ones are client-controlled and never used.
+ * Entries to the left of the trusted ones are client-controlled and never used. There is no `X-Real-IP` fallback: a
+ * missing or empty list (e.g. `X-Forwarded-For: ,`) means the request did not come through our proxy chain, so
+ * `X-Real-IP` would be whatever the client sent.
  */
 export function clientIpFromForwardedFor(xff: string | null, trustedHops = 0): string | null {
   if (!xff) return null;
@@ -41,7 +43,7 @@ export function trustedProxyHops(): number {
 
 export function requestMetaFromHeaders(h: Headers): RequestMeta {
   return {
-    ip: clientIpFromForwardedFor(h.get("x-forwarded-for"), trustedProxyHops()) ?? h.get("x-real-ip"),
+    ip: clientIpFromForwardedFor(h.get("x-forwarded-for"), trustedProxyHops()),
     userAgent: h.get("user-agent")?.slice(0, 500) ?? null,
   };
 }

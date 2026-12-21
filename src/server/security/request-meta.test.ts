@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clientIpFromForwardedFor } from "./request-meta";
+import { clientIpFromForwardedFor, requestMetaFromHeaders } from "./request-meta";
 
 describe("clientIpFromForwardedFor", () => {
   it("one trusted proxy: the entry it appended is the client; spoofed entries on the left are ignored", () => {
@@ -15,5 +15,17 @@ describe("clientIpFromForwardedFor", () => {
     expect(clientIpFromForwardedFor("1.2.3.4", 5)).toBe("1.2.3.4");
     expect(clientIpFromForwardedFor(null)).toBeNull();
     expect(clientIpFromForwardedFor(" , ")).toBeNull();
+  });
+});
+
+describe("requestMetaFromHeaders", () => {
+  it("never falls back to the client-controlled X-Real-IP", () => {
+    const h = new Headers({ "x-forwarded-for": " , ", "x-real-ip": "6.6.6.6", "user-agent": "ua" });
+    expect(requestMetaFromHeaders(h)).toEqual({ ip: null, userAgent: "ua" });
+    expect(requestMetaFromHeaders(new Headers({ "x-real-ip": "6.6.6.6" })).ip).toBeNull();
+  });
+
+  it("takes the right-most entry by default", () => {
+    expect(requestMetaFromHeaders(new Headers({ "x-forwarded-for": "6.6.6.6, 203.0.113.7" })).ip).toBe("203.0.113.7");
   });
 });
