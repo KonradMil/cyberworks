@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: KonradMil/mikroapps-app-kit/.github/workflows/mikroapp-ci.yml@ci-v1
+    uses: ./.github/workflows/mikroapp-ci.yml
     with:
       postgres-image: postgres:17
       test-database: cyberworks_test
